@@ -55,9 +55,15 @@ struct MainView: View {
     private var viewfinderArea: some View {
         ZStack {
             // ライブカメラ映像（タップでピント合わせ）
-            CameraPreviewView(session: camera.session) { viewPoint, devicePoint in
-                handleFocusTap(viewPoint: viewPoint, devicePoint: devicePoint)
-            }
+            CameraPreviewView(
+                session: camera.session,
+                onPreviewLayerReady: { layer in
+                    camera.attachPreviewLayer(layer)
+                },
+                onTap: { viewPoint, devicePoint in
+                    handleFocusTap(viewPoint: viewPoint, devicePoint: devicePoint)
+                }
+            )
 
             // オニオンスキン（前フレーム半透明表示）
             if showOnionSkin {

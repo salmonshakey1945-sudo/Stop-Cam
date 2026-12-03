@@ -4,6 +4,8 @@ import AVFoundation
 /// AVCaptureSession のライブプレビューを SwiftUI で表示し、タップでピント位置を通知するブリッジ
 struct CameraPreviewView: UIViewRepresentable {
     let session: AVCaptureSession
+    /// プレビューレイヤー生成時に呼ばれる（RotationCoordinator 連携用）
+    var onPreviewLayerReady: ((AVCaptureVideoPreviewLayer) -> Void)? = nil
     /// (画面上のタップ座標, カメラセンサーの正規化座標)
     var onTap: ((CGPoint, CGPoint) -> Void)? = nil
 
@@ -16,7 +18,7 @@ struct CameraPreviewView: UIViewRepresentable {
         view.backgroundColor = .black
         view.previewLayer.session = session
         view.previewLayer.videoGravity = .resizeAspectFill
-        view.updateOrientation()
+        onPreviewLayerReady?(view.previewLayer)
 
         let tap = UITapGestureRecognizer(
             target: context.coordinator,
@@ -30,7 +32,6 @@ struct CameraPreviewView: UIViewRepresentable {
 
     func updateUIView(_ uiView: _PreviewView, context: Context) {
         context.coordinator.onTap = onTap
-        uiView.updateOrientation()
     }
 
     final class Coordinator: NSObject {
@@ -50,49 +51,13 @@ struct CameraPreviewView: UIViewRepresentable {
     }
 }
 
-/// AVCaptureVideoPreviewLayer をルートレイヤとして持ち、端末回転に追従する UIView
+/// AVCaptureVideoPreviewLayer をルートレイヤとして持つ UIView
 final class _PreviewView: UIView {
-    private var orientationObserver: NSObjectProtocol?
-
     override class var layerClass: AnyClass {
         AVCaptureVideoPreviewLayer.self
     }
 
     var previewLayer: AVCaptureVideoPreviewLayer {
         layer as! AVCaptureVideoPreviewLayer
-    }
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        orientationObserver = NotificationCenter.default.addObserver(
-            forName: UIDevice.orientationDidChangeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.updateOrientation()
-        }
-    }
-
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-    }
-
-    deinit {
-        if let observer = orientationObserver {
-            NotificationCenter.default.removeObserver(observer)
-        }
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        updateOrientation()
-    }
-
-    func updateOrientation() {
-        guard let connection = previewLayer.connection else { return }
-        let angle = CameraViewModel.currentVideoRotationAngle()
-        if connection.isVideoRotationAngleSupported(angle) {
-            connection.videoRotationAngle = angle
-        }
     }
 }

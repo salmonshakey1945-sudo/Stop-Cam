@@ -2,7 +2,7 @@ import AVFoundation
 import Combine
 import UIKit
 
-/// カメラセッションの制御・写真撮影・フォーカスを担うViewModel
+/// カメラセッションの制御・写真撮影・フォーカス・回転追従を担うViewModel
 class CameraViewModel: NSObject, ObservableObject {
 
     // MARK: - Published
@@ -13,6 +13,9 @@ class CameraViewModel: NSObject, ObservableObject {
     let session = AVCaptureSession()
     private let photoOutput = AVCapturePhotoOutput()
     private var currentDevice: AVCaptureDevice?
+    private weak var previewLayer: AVCaptureVideoPreviewLayer?
+    private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    private var previewAngleObservation: NSKeyValueObservation?
     private var captureCompletion: ((UIImage?) -> Void)?
 
     // MARK: - Setup
@@ -48,10 +51,15 @@ class CameraViewModel: NSObject, ObservableObject {
 
         session.commitConfiguration()
 
+        DispatchQueue.main.async {
+            self.setupRotationCoordinatorIfReady()
+        }
+
         DispatchQueue.global(qos: .userInitiated).async {
             self.session.startRunning()
             DispatchQueue.main.async {
                 self.isSessionRunning = self.session.isRunning
+                self.setupRotationCoordinatorIfReady()
             }
         }
     }
@@ -59,6 +67,44 @@ class CameraViewModel: NSObject, ObservableObject {
     func stopSession() {
         session.stopRunning()
         DispatchQueue.main.async { self.isSessionRunning = false }
+    }
+
+    // MARK: - Orientation (RotationCoordinator)
+
+    /// プレビューレイヤーを登録し、回転追従を開始する
+    func attachPreviewLayer(_ layer: AVCaptureVideoPreviewLayer) {
+        self.previewLayer = layer
+        setupRotationCoordinatorIfReady()
+    }
+
+    private func setupRotationCoordinatorIfReady() {
+        guard let device = currentDevice, let previewLayer else { return }
+        if rotationCoordinator != nil { return }
+
+        let coordinator = AVCaptureDevice.RotationCoordinator(
+            device: device,
+            previewLayer: previewLayer
+        )
+        self.rotationCoordinator = coordinator
+
+        updatePreviewRotation(angle: coordinator.videoRotationAngleForHorizonLevelPreview)
+
+        previewAngleObservation = coordinator.observe(
+            \.videoRotationAngleForHorizonLevelPreview,
+            options: [.initial, .new]
+        ) { [weak self] coordinator, _ in
+            let angle = coordinator.videoRotationAngleForHorizonLevelPreview
+            DispatchQueue.main.async {
+                self?.updatePreviewRotation(angle: angle)
+            }
+        }
+    }
+
+    private func updatePreviewRotation(angle: CGFloat) {
+        guard let connection = previewLayer?.connection else { return }
+        if connection.isVideoRotationAngleSupported(angle) {
+            connection.videoRotationAngle = angle
+        }
     }
 
     // MARK: - Focus
@@ -95,31 +141,15 @@ class CameraViewModel: NSObject, ObservableObject {
     func capturePhoto(completion: @escaping (UIImage?) -> Void) {
         self.captureCompletion = completion
 
-        if let connection = photoOutput.connection(with: .video) {
-            let angle = Self.currentVideoRotationAngle()
-            if connection.isVideoRotationAngleSupported(angle) {
-                connection.videoRotationAngle = angle
-            }
+        if let connection = photoOutput.connection(with: .video),
+           let angle = rotationCoordinator?.videoRotationAngleForHorizonLevelCapture,
+           connection.isVideoRotationAngleSupported(angle) {
+            connection.videoRotationAngle = angle
         }
 
         let settings = AVCapturePhotoSettings()
         settings.flashMode = .off
         photoOutput.capturePhoto(with: settings, delegate: self)
-    }
-
-    /// 現在の画面向きに対応する videoRotationAngle を返す
-    static func currentVideoRotationAngle() -> CGFloat {
-        let orientation = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .first?.effectiveGeometry.interfaceOrientation ?? .landscapeRight
-
-        switch orientation {
-        case .portrait:           return 90
-        case .portraitUpsideDown: return 270
-        case .landscapeRight:     return 0
-        case .landscapeLeft:      return 180
-        default:                  return 0
-        }
     }
 
     // MARK: - Permission
