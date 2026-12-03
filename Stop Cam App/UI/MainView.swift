@@ -48,89 +48,101 @@ struct MainView: View {
             // 右：縦型コントロールバー（縦画面でも右側固定）
             rightControlBar
         }
-        .ignoresSafeArea()
     }
 
     // MARK: - Viewfinder Area
     private var viewfinderArea: some View {
-        ZStack {
-            // ライブカメラ映像（タップでピント合わせ）
-            CameraPreviewView(
-                session: camera.session,
-                onPreviewLayerReady: { layer in
-                    camera.attachPreviewLayer(layer)
-                },
-                onTap: { viewPoint, devicePoint in
-                    handleFocusTap(viewPoint: viewPoint, devicePoint: devicePoint)
-                }
-            )
-
-            // オニオンスキン（前フレーム半透明表示）
-            if showOnionSkin {
-                OnionSkinOverlay(
-                    image: frameStore.lastFrame,
-                    opacity: onionOpacity
+        GeometryReader { geo in
+            ZStack {
+                // ライブカメラ映像（タップでピント合わせ）
+                CameraPreviewView(
+                    session: camera.session,
+                    onPreviewLayerReady: { layer in
+                        camera.attachPreviewLayer(layer)
+                    },
+                    onTap: { viewPoint, devicePoint in
+                        handleFocusTap(viewPoint: viewPoint, devicePoint: devicePoint)
+                    }
                 )
-            }
+                .frame(width: geo.size.width, height: geo.size.height)
 
-            // 縦横2本ずつのガイド線（三分割グリッド）
-            if showGrid {
-                GridOverlay()
-            }
-
-            // タップ時の黄色フォーカス枠
-            if let focusPoint {
-                FocusIndicatorView(position: focusPoint)
-                    .id(focusID)
-            }
-
-            // ファインダー上のオーバーレイUI（コマ数・トースト・不透明度スライダー）
-            VStack {
-                HStack {
-                    Label("\(frameStore.frameCount) コマ", systemImage: "photo.stack.fill")
-                        .font(.subheadline.bold())
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
-
-                    Spacer()
+                // オニオンスキン（前フレーム半透明表示）
+                if showOnionSkin {
+                    OnionSkinOverlay(
+                        image: frameStore.lastFrame,
+                        opacity: onionOpacity
+                    )
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
                 }
-                .padding(.top, 24)
-                .padding(.horizontal, 20)
+
+                // 縦横2本ずつのガイド線（三分割グリッド）
+                if showGrid {
+                    GridOverlay()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                }
+
+                // タップ時の黄色フォーカス枠
+                if let focusPoint {
+                    FocusIndicatorView(position: focusPoint)
+                        .id(focusID)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+        }
+        .ignoresSafeArea()
+        .overlay {
+            viewfinderControlsOverlay
+        }
+    }
+
+    // MARK: - Viewfinder Controls Overlay (セーフエリア内に配置)
+    private var viewfinderControlsOverlay: some View {
+        VStack {
+            HStack {
+                Label("\(frameStore.frameCount) コマ", systemImage: "photo.stack.fill")
+                    .font(.subheadline.bold())
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: Capsule())
 
                 Spacer()
+            }
+            .padding(.top, 12)
+            .padding(.horizontal, 16)
 
-                if let toast {
-                    Text(toast)
-                        .font(.subheadline.bold())
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 10)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .transition(.opacity)
-                        .padding(.bottom, 8)
-                }
+            Spacer()
 
-                // 不透明度スライダー（オニオンスキン ON かつフレームが 1 枚以上のとき表示）
-                if showOnionSkin && frameStore.frameCount > 0 {
-                    HStack(spacing: 10) {
-                        Image(systemName: "circle.dotted")
-                            .foregroundColor(.white)
-                        Slider(value: $onionOpacity, in: 0.05...0.85)
-                            .tint(.yellow)
-                        Image(systemName: "circle.fill")
-                            .foregroundColor(.white)
-                    }
-                    .frame(maxWidth: 320)
-                    .padding(.horizontal, 20)
+            if let toast {
+                Text(toast)
+                    .font(.subheadline.bold())
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 18)
                     .padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-                    .padding(.bottom, 24)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .transition(.opacity)
+                    .padding(.bottom, 8)
+            }
+
+            // 不透明度スライダー（オニオンスキン ON かつフレームが 1 枚以上のとき表示）
+            if showOnionSkin && frameStore.frameCount > 0 {
+                HStack(spacing: 10) {
+                    Image(systemName: "circle.dotted")
+                        .foregroundColor(.white)
+                    Slider(value: $onionOpacity, in: 0.05...0.85)
+                        .tint(.yellow)
+                    Image(systemName: "circle.fill")
+                        .foregroundColor(.white)
                 }
+                .frame(maxWidth: 320)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .padding(.bottom, 16)
             }
         }
-        .clipped()
     }
 
     // MARK: - Right Control Bar
