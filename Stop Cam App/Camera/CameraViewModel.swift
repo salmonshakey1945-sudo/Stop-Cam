@@ -1,7 +1,8 @@
 import AVFoundation
+import Combine
 import UIKit
 
-/// カメラセッションの制御・写真撮影を担うViewModel
+/// カメラセッションの制御・写真撮影・フォーカスを担うViewModel
 class CameraViewModel: NSObject, ObservableObject {
 
     // MARK: - Published
@@ -11,6 +12,7 @@ class CameraViewModel: NSObject, ObservableObject {
     // MARK: - Internal
     let session = AVCaptureSession()
     private let photoOutput = AVCapturePhotoOutput()
+    private var currentDevice: AVCaptureDevice?
     private var captureCompletion: ((UIImage?) -> Void)?
 
     // MARK: - Setup
@@ -33,6 +35,8 @@ class CameraViewModel: NSObject, ObservableObject {
             return
         }
 
+        self.currentDevice = camera
+
         if session.canAddInput(input) {
             session.addInput(input)
         }
@@ -40,7 +44,6 @@ class CameraViewModel: NSObject, ObservableObject {
         // 写真出力
         if session.canAddOutput(photoOutput) {
             session.addOutput(photoOutput)
-            photoOutput.maxPhotoDimensions = .init(width: 4032, height: 3024)
         }
 
         session.commitConfiguration()
@@ -58,14 +61,65 @@ class CameraViewModel: NSObject, ObservableObject {
         DispatchQueue.main.async { self.isSessionRunning = false }
     }
 
+    // MARK: - Focus
+
+    /// 指定した正規化座標（0.0〜1.0）にピント・露出を合わせる
+    func focus(at devicePoint: CGPoint) {
+        guard let device = currentDevice else { return }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try device.lockForConfiguration()
+                if device.isFocusPointOfInterestSupported {
+                    device.focusPointOfInterest = devicePoint
+                    if device.isFocusModeSupported(.autoFocus) {
+                        device.focusMode = .autoFocus
+                    }
+                }
+                if device.isExposurePointOfInterestSupported {
+                    device.exposurePointOfInterest = devicePoint
+                    if device.isExposureModeSupported(.autoExpose) {
+                        device.exposureMode = .autoExpose
+                    }
+                }
+                device.unlockForConfiguration()
+            } catch {
+                // ロック失敗時は無視
+            }
+        }
+    }
+
     // MARK: - Capture
 
-    /// シャッターを切り、UIImage を completion で返す
+    /// シャッターを切り、現在の端末の向きに合わせて撮影し UIImage を返す
     func capturePhoto(completion: @escaping (UIImage?) -> Void) {
         self.captureCompletion = completion
+
+        if let connection = photoOutput.connection(with: .video) {
+            let angle = Self.currentVideoRotationAngle()
+            if connection.isVideoRotationAngleSupported(angle) {
+                connection.videoRotationAngle = angle
+            }
+        }
+
         let settings = AVCapturePhotoSettings()
         settings.flashMode = .off
         photoOutput.capturePhoto(with: settings, delegate: self)
+    }
+
+    /// 現在の画面向きに対応する videoRotationAngle を返す
+    static func currentVideoRotationAngle() -> CGFloat {
+        let orientation = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first?.effectiveGeometry.interfaceOrientation ?? .landscapeRight
+
+        switch orientation {
+        case .portrait:           return 90
+        case .portraitUpsideDown: return 270
+        case .landscapeRight:     return 0
+        case .landscapeLeft:      return 180
+        default:                  return 0
+        }
     }
 
     // MARK: - Permission

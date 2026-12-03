@@ -11,9 +11,9 @@ final class PhotoLibraryManager {
 
     // MARK: - Permission
 
-    /// 写真ライブラリへの追加権限を要求する
+    /// 写真ライブラリへのアクセス権限を要求する
     func requestPermission(completion: @escaping (Bool) -> Void) {
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
             DispatchQueue.main.async {
                 completion(status == .authorized || status == .limited)
             }

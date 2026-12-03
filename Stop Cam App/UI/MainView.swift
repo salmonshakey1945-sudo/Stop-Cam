@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// アプリのメイン画面
-/// カメラプレビュー・オニオンスキン・シャッターボタン・各種コントロールを統合する
+/// iPadカメラアプリ風レイアウト（左：ファインダー、右：操作バー）を縦横どちらでも維持する
 struct MainView: View {
 
     // MARK: - State
@@ -10,10 +10,16 @@ struct MainView: View {
 
     @State private var onionOpacity: Double = 0.4
     @State private var showOnionSkin = true
+    @State private var showGrid = true
     @State private var permissionsGranted = false
     @State private var showFrameGrid = false
     @State private var isSaving = false
     @State private var toast: String? = nil
+
+    // タップフォーカス表示用
+    @State private var focusPoint: CGPoint? = nil
+    @State private var focusID = UUID()
+    @State private var focusHideWorkItem: DispatchWorkItem? = nil
 
     // MARK: - Body
     var body: some View {
@@ -33,132 +39,189 @@ struct MainView: View {
         }
     }
 
-    // MARK: - Camera View
+    // MARK: - Camera View (iPad Camera Layout)
     private var cameraView: some View {
-        GeometryReader { _ in
-            ZStack {
-                // ライブカメラ映像
-                CameraPreviewView(session: camera.session)
-                    .ignoresSafeArea()
+        HStack(spacing: 0) {
+            // 左：カメラファインダー領域
+            viewfinderArea
 
-                // オニオンスキン（前フレーム半透明表示）
-                if showOnionSkin {
-                    OnionSkinOverlay(
-                        image: frameStore.lastFrame,
-                        opacity: onionOpacity
-                    )
-                    .ignoresSafeArea()
-                }
-
-                // UI 操作パネル
-                VStack {
-                    topBar
-                    Spacer()
-                    bottomControls
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 20)
-            }
+            // 右：縦型コントロールバー（縦画面でも右側固定）
+            rightControlBar
         }
+        .ignoresSafeArea()
     }
 
-    // MARK: - Top Bar
-    private var topBar: some View {
-        HStack {
-            // コマ数表示
-            Label("\(frameStore.frameCount) コマ", systemImage: "photo.stack.fill")
-                .font(.subheadline.bold())
-                .foregroundColor(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(.ultraThinMaterial, in: Capsule())
+    // MARK: - Viewfinder Area
+    private var viewfinderArea: some View {
+        ZStack {
+            // ライブカメラ映像（タップでピント合わせ）
+            CameraPreviewView(session: camera.session) { viewPoint, devicePoint in
+                handleFocusTap(viewPoint: viewPoint, devicePoint: devicePoint)
+            }
+
+            // オニオンスキン（前フレーム半透明表示）
+            if showOnionSkin {
+                OnionSkinOverlay(
+                    image: frameStore.lastFrame,
+                    opacity: onionOpacity
+                )
+            }
+
+            // 縦横2本ずつのガイド線（三分割グリッド）
+            if showGrid {
+                GridOverlay()
+            }
+
+            // タップ時の黄色フォーカス枠
+            if let focusPoint {
+                FocusIndicatorView(position: focusPoint)
+                    .id(focusID)
+            }
+
+            // ファインダー上のオーバーレイUI（コマ数・トースト・不透明度スライダー）
+            VStack {
+                HStack {
+                    Label("\(frameStore.frameCount) コマ", systemImage: "photo.stack.fill")
+                        .font(.subheadline.bold())
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+
+                    Spacer()
+                }
+                .padding(.top, 24)
+                .padding(.horizontal, 20)
+
+                Spacer()
+
+                if let toast {
+                    Text(toast)
+                        .font(.subheadline.bold())
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .transition(.opacity)
+                        .padding(.bottom, 8)
+                }
+
+                // 不透明度スライダー（オニオンスキン ON かつフレームが 1 枚以上のとき表示）
+                if showOnionSkin && frameStore.frameCount > 0 {
+                    HStack(spacing: 10) {
+                        Image(systemName: "circle.dotted")
+                            .foregroundColor(.white)
+                        Slider(value: $onionOpacity, in: 0.05...0.85)
+                            .tint(.yellow)
+                        Image(systemName: "circle.fill")
+                            .foregroundColor(.white)
+                    }
+                    .frame(maxWidth: 320)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    .padding(.bottom, 24)
+                }
+            }
+        }
+        .clipped()
+    }
+
+    // MARK: - Right Control Bar
+    private var rightControlBar: some View {
+        VStack {
+            // 上部トグルボタン群
+            VStack(spacing: 20) {
+                // オニオンスキン ON/OFF
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showOnionSkin.toggle()
+                    }
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(
+                            systemName: showOnionSkin
+                                ? "square.2.layers.3d.fill"
+                                : "square.2.layers.3d"
+                        )
+                        .font(.title2)
+                        Text("前フレーム")
+                            .font(.caption2)
+                    }
+                    .foregroundColor(showOnionSkin ? .yellow : .white)
+                }
+
+                // グリッド ON/OFF
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showGrid.toggle()
+                    }
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: "grid")
+                            .font(.title2)
+                        Text("グリッド")
+                            .font(.caption2)
+                    }
+                    .foregroundColor(showGrid ? .yellow : .white)
+                }
+            }
+            .padding(.top, 36)
 
             Spacer()
 
-            // オニオンスキン ON/OFF トグル
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    showOnionSkin.toggle()
-                }
-            } label: {
-                Image(
-                    systemName: showOnionSkin
-                        ? "square.2.layers.3d.fill"
-                        : "square.2.layers.3d"
-                )
-                .font(.title2)
-                .foregroundColor(showOnionSkin ? .yellow : .white)
-                .padding(12)
-                .background(.ultraThinMaterial, in: Circle())
-            }
-
-            // フレーム一覧ボタン
-            Button {
-                showFrameGrid = true
-            } label: {
-                Image(systemName: "square.grid.3x3.fill")
-                    .font(.title2)
-                    .foregroundColor(.white)
-                    .padding(12)
-                    .background(.ultraThinMaterial, in: Circle())
-            }
-        }
-    }
-
-    // MARK: - Bottom Controls
-    private var bottomControls: some View {
-        VStack(spacing: 16) {
-
-            // トースト通知
-            if let toast {
-                Text(toast)
-                    .font(.subheadline.bold())
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-
-            // 不透明度スライダー（オニオンスキン ON かつフレームが 1 枚以上のとき表示）
-            if showOnionSkin && frameStore.frameCount > 0 {
-                HStack(spacing: 10) {
-                    Image(systemName: "circle.dotted")
-                        .foregroundColor(.white)
-                    Slider(value: $onionOpacity, in: 0.05...0.85)
-                        .tint(.yellow)
-                    Image(systemName: "circle.fill")
-                        .foregroundColor(.white)
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-                .transition(.opacity)
-            }
-
-            // シャッターボタン
+            // 中央：シャッターボタン（iPadカメラ風）
             Button(action: captureFrame) {
                 ZStack {
-                    // 外リング
                     Circle()
-                        .stroke(.white.opacity(0.6), lineWidth: 4)
-                        .frame(width: 90, height: 90)
-                    // 内円
+                        .stroke(.white.opacity(0.85), lineWidth: 4)
+                        .frame(width: 82, height: 82)
                     Circle()
                         .fill(.white)
-                        .frame(width: 76, height: 76)
-                    // 保存中インジケーター
+                        .frame(width: 68, height: 68)
                     if isSaving {
                         ProgressView()
                             .tint(.black)
-                            .scaleEffect(1.4)
+                            .scaleEffect(1.3)
                     }
                 }
             }
             .disabled(isSaving)
             .scaleEffect(isSaving ? 0.92 : 1.0)
             .animation(.spring(response: 0.25), value: isSaving)
+
+            Spacer()
+
+            // 下部：直近フレームのサムネイル（タップで一覧表示）
+            Button {
+                showFrameGrid = true
+            } label: {
+                Group {
+                    if let lastFrame = frameStore.lastFrame {
+                        Image(uiImage: lastFrame)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        ZStack {
+                            Color.white.opacity(0.15)
+                            Image(systemName: "photo.stack")
+                                .font(.title3)
+                                .foregroundColor(.white)
+                        }
+                    }
+                }
+                .frame(width: 56, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(.white.opacity(0.5), lineWidth: 1.5)
+                )
+            }
+            .padding(.bottom, 36)
         }
+        .frame(width: 112)
+        .frame(maxHeight: .infinity)
+        .background(Color.black.opacity(0.92))
     }
 
     // MARK: - Permission Denied View
@@ -195,6 +258,23 @@ struct MainView: View {
                 }
             }
         }
+    }
+
+    /// タップ位置にピントを合わせ、黄色枠を表示する
+    private func handleFocusTap(viewPoint: CGPoint, devicePoint: CGPoint) {
+        camera.focus(at: devicePoint)
+
+        focusHideWorkItem?.cancel()
+        focusPoint = viewPoint
+        focusID = UUID()
+
+        let workItem = DispatchWorkItem {
+            withAnimation(.easeOut(duration: 0.25)) {
+                focusPoint = nil
+            }
+        }
+        focusHideWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: workItem)
     }
 
     /// シャッター → フレーム追加 → 写真アプリ保存

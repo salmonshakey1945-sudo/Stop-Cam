@@ -39,6 +39,8 @@ Xcode を起動
    - `Camera/CameraViewModel.swift`
    - `Camera/CameraPreviewView.swift`
    - `Camera/OnionSkinOverlay.swift`
+   - `Camera/GridOverlay.swift`
+   - `Camera/FocusIndicatorView.swift`
    - `Frames/FrameStore.swift`
    - `Frames/FrameGridView.swift`
    - `Photos/PhotoLibraryManager.swift`
@@ -57,6 +59,7 @@ Xcode のプロジェクトナビゲータで `Info.plist` を選択し、
 |-----|-------|
 | `NSCameraUsageDescription` | ストップモーション撮影に使用します |
 | `NSPhotoLibraryAddUsageDescription` | 撮影したフレームを写真アプリに保存します |
+| `NSPhotoLibraryUsageDescription` | 「StopCam」アルバムに写真を整理・保存するために使用します |
 
 > Xcode 15 以降では Info タブ（Signing & Capabilities の隣）から GUI で追加できます。
 
