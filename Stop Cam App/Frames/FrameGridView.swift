@@ -10,6 +10,8 @@ struct FrameGridView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var selectedFrame: SelectedFrameItem? = nil
+    @State private var pendingDeleteIndex: Int? = nil
+    @State private var showClearConfirm = false
 
     private let columns = [GridItem(.adaptive(minimum: 160), spacing: 4)]
 
@@ -42,7 +44,7 @@ struct FrameGridView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     if !frameStore.frames.isEmpty {
                         Button("全削除", role: .destructive) {
-                            frameStore.clear()
+                            showClearConfirm = true
                         }
                     }
                 }
@@ -55,6 +57,35 @@ struct FrameGridView: View {
                     frameStore: frameStore,
                     currentIndex: item.id
                 )
+            }
+            // 個別フレーム削除の確認（はい / いいえ）
+            .alert(
+                "このフレームを削除しますか？",
+                isPresented: Binding(
+                    get: { pendingDeleteIndex != nil },
+                    set: { if !$0 { pendingDeleteIndex = nil } }
+                )
+            ) {
+                Button("はい", role: .destructive) {
+                    if let index = pendingDeleteIndex {
+                        withAnimation { frameStore.removeFrame(at: index) }
+                    }
+                    pendingDeleteIndex = nil
+                }
+                Button("いいえ", role: .cancel) {
+                    pendingDeleteIndex = nil
+                }
+            } message: {
+                Text("写真アプリからも削除され、「最近削除した項目」に移動します。")
+            }
+            // 全削除の確認（はい / いいえ）
+            .alert("すべてのフレームを削除しますか？", isPresented: $showClearConfirm) {
+                Button("はい", role: .destructive) {
+                    withAnimation { frameStore.clear() }
+                }
+                Button("いいえ", role: .cancel) {}
+            } message: {
+                Text("このシーンの \(frameStore.frameCount) 枚の写真が写真アプリからも削除され、「最近削除した項目」に移動します。")
             }
         }
     }
@@ -87,7 +118,7 @@ struct FrameGridView: View {
 
             // 削除ボタン
             Button {
-                withAnimation { frameStore.removeFrame(at: index) }
+                pendingDeleteIndex = index
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.title3)

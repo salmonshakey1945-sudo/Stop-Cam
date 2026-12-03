@@ -371,16 +371,17 @@ struct MainView: View {
             }
 
             // アプリ内フレームに追加（オニオンスキン更新）
-            frameStore.addFrame(image)
+            let fileName = frameStore.addFrame(image)
 
-            // 写真アプリの「StopCam」アルバムへ保存
-            PhotoLibraryManager.shared.saveImage(image) { success in
+            // 写真アプリの「StopCam」アルバムへ保存し、アセットIDを紐付ける
+            PhotoLibraryManager.shared.saveImage(image) { assetID in
                 isSaving = false
-                showToast(
-                    success
-                        ? "✅ フレーム \(frameStore.frameCount) を保存"
-                        : "❌ 保存に失敗しました"
-                )
+                if let assetID {
+                    frameStore.attachAssetID(assetID, toFileName: fileName)
+                    showToast("✅ フレーム \(frameStore.frameCount) を保存")
+                } else {
+                    showToast("❌ 保存に失敗しました")
+                }
             }
         }
     }

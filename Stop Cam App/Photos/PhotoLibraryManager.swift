@@ -1,7 +1,7 @@
 import Photos
 import UIKit
 
-/// 写真アプリへの保存と「StopCam」アルバム管理を担うシングルトン
+/// 写真アプリへの保存・削除と「StopCam」アルバム管理を担うシングルトン
 final class PhotoLibraryManager {
     static let shared = PhotoLibraryManager()
     private let albumName = "StopCam"
@@ -30,13 +30,11 @@ final class PhotoLibraryManager {
             with: .album, subtype: .any, options: fetchOptions)
 
         if let existing = collections.firstObject {
-            // 既存アルバムを使用
             self.album = existing
             DispatchQueue.main.async { completion(true) }
             return
         }
 
-        // 新規アルバムを作成
         PHPhotoLibrary.shared().performChanges({
             PHAssetCollectionChangeRequest.creationRequestForAssetCollection(
                 withTitle: self.albumName)
@@ -52,22 +50,52 @@ final class PhotoLibraryManager {
 
     // MARK: - Save
 
-    /// 1フレームを「StopCam」アルバムに JPEG として保存する
-    func saveImage(_ image: UIImage, completion: @escaping (Bool) -> Void) {
+    /// 1フレームを「StopCam」アルバムに JPEG として保存し、アセットの localIdentifier を返す
+    func saveImage(_ image: UIImage, completion: @escaping (String?) -> Void) {
         guard let album else {
-            completion(false)
+            completion(nil)
+            return
+        }
+
+        var savedIdentifier: String?
+        PHPhotoLibrary.shared().performChanges({
+            let createReq = PHAssetChangeRequest.creationRequestForAsset(from: image)
+            createReq.creationDate = Date()
+            if let placeholder = createReq.placeholderForCreatedAsset {
+                savedIdentifier = placeholder.localIdentifier
+                if let albumReq = PHAssetCollectionChangeRequest(for: album) {
+                    albumReq.addAssets([placeholder] as NSArray)
+                }
+            }
+        }) { success, _ in
+            DispatchQueue.main.async {
+                completion(success ? savedIdentifier : nil)
+            }
+        }
+    }
+
+    // MARK: - Delete (最近削除した項目へ移動)
+
+    /// 指定した localIdentifier の写真を写真アプリから削除する（最近削除した項目へ移動）
+    func deleteAssets(localIdentifiers: [String], completion: ((Bool) -> Void)? = nil) {
+        let validIDs = localIdentifiers.filter { !$0.isEmpty }
+        guard !validIDs.isEmpty else {
+            completion?(true)
+            return
+        }
+
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: validIDs, options: nil)
+        guard assets.count > 0 else {
+            completion?(true)
             return
         }
 
         PHPhotoLibrary.shared().performChanges({
-            let createReq = PHAssetChangeRequest.creationRequestForAsset(from: image)
-            createReq.creationDate = Date()
-            if let placeholder = createReq.placeholderForCreatedAsset,
-               let albumReq = PHAssetCollectionChangeRequest(for: album) {
-                albumReq.addAssets([placeholder] as NSArray)
-            }
+            PHAssetChangeRequest.deleteAssets(assets)
         }) { success, _ in
-            DispatchQueue.main.async { completion(success) }
+            DispatchQueue.main.async {
+                completion?(success)
+            }
         }
     }
 }

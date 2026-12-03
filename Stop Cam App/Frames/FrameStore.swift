@@ -68,10 +68,13 @@ class FrameStore: ObservableObject {
         saveMetadata()
     }
 
-    /// シーンを削除する（最低1つは残す）
+    /// シーンを削除する（最低1つは残す・写真アプリ内の画像も最近削除した項目へ移動）
     func deleteScene(_ id: UUID) {
         guard scenes.count > 1,
               let idx = scenes.firstIndex(where: { $0.id == id }) else { return }
+
+        let assetIDs = scenes[idx].frameFileNames.compactMap { scenes[idx].frameAssetIDs[$0] }
+        PhotoLibraryManager.shared.deleteAssets(localIdentifiers: assetIDs)
 
         let dir = sceneDirectory(for: id)
         try? FileManager.default.removeItem(at: dir)
@@ -93,10 +96,11 @@ class FrameStore: ObservableObject {
 
     // MARK: - Frame Management
 
-    func addFrame(_ image: UIImage) {
-        guard let idx = scenes.firstIndex(where: { $0.id == currentSceneID }) else { return }
-
+    @discardableResult
+    func addFrame(_ image: UIImage) -> String {
         let fileName = "frame_\(UUID().uuidString).jpg"
+        guard let idx = scenes.firstIndex(where: { $0.id == currentSceneID }) else { return fileName }
+
         let dir = sceneDirectory(for: currentSceneID)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
@@ -108,13 +112,30 @@ class FrameStore: ObservableObject {
         scenes[idx].frameFileNames.append(fileName)
         frames.append(image)
         saveMetadata()
+        return fileName
     }
 
+    /// 保存完了後に写真アプリの localIdentifier を紐付ける
+    func attachAssetID(_ assetID: String, toFileName fileName: String) {
+        for idx in scenes.indices {
+            if scenes[idx].frameFileNames.contains(fileName) {
+                scenes[idx].frameAssetIDs[fileName] = assetID
+                saveMetadata()
+                break
+            }
+        }
+    }
+
+    /// 1フレームを削除し、写真アプリからも最近削除した項目へ移動する
     func removeFrame(at index: Int) {
         guard let sceneIdx = scenes.firstIndex(where: { $0.id == currentSceneID }),
               index >= 0, index < frames.count else { return }
 
         let fileName = scenes[sceneIdx].frameFileNames[index]
+        if let assetID = scenes[sceneIdx].frameAssetIDs.removeValue(forKey: fileName) {
+            PhotoLibraryManager.shared.deleteAssets(localIdentifiers: [assetID])
+        }
+
         let fileURL = sceneDirectory(for: currentSceneID).appendingPathComponent(fileName)
         try? FileManager.default.removeItem(at: fileURL)
 
@@ -123,11 +144,19 @@ class FrameStore: ObservableObject {
         saveMetadata()
     }
 
+    /// 現在のシーンの全フレームを削除し、写真アプリからも最近削除した項目へ移動する
     func clear() {
         guard let sceneIdx = scenes.firstIndex(where: { $0.id == currentSceneID }) else { return }
+
+        let assetIDs = scenes[sceneIdx].frameFileNames.compactMap {
+            scenes[sceneIdx].frameAssetIDs[$0]
+        }
+        PhotoLibraryManager.shared.deleteAssets(localIdentifiers: assetIDs)
+
         let dir = sceneDirectory(for: currentSceneID)
         try? FileManager.default.removeItem(at: dir)
         scenes[sceneIdx].frameFileNames.removeAll()
+        scenes[sceneIdx].frameAssetIDs.removeAll()
         frames.removeAll()
         saveMetadata()
     }

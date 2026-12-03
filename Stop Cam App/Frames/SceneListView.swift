@@ -10,6 +10,7 @@ struct SceneListView: View {
 
     @State private var renamingScene: SceneFolder? = nil
     @State private var renameText = ""
+    @State private var deletingScene: SceneFolder? = nil
 
     var body: some View {
         NavigationStack {
@@ -53,6 +54,27 @@ struct SceneListView: View {
                     renamingScene = nil
                 }
                 Button("キャンセル", role: .cancel) { renamingScene = nil }
+            }
+            .alert(
+                "シーンを削除しますか？",
+                isPresented: Binding(
+                    get: { deletingScene != nil },
+                    set: { if !$0 { deletingScene = nil } }
+                )
+            ) {
+                Button("はい", role: .destructive) {
+                    if let scene = deletingScene {
+                        frameStore.deleteScene(scene.id)
+                    }
+                    deletingScene = nil
+                }
+                Button("いいえ", role: .cancel) {
+                    deletingScene = nil
+                }
+            } message: {
+                if let scene = deletingScene {
+                    Text("「\(scene.name)」内の \(scene.frameFileNames.count) 枚の写真も写真アプリから削除され、「最近削除した項目」に移動します。")
+                }
             }
         }
     }
@@ -115,7 +137,7 @@ struct SceneListView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if frameStore.scenes.count > 1 {
                 Button(role: .destructive) {
-                    frameStore.deleteScene(scene.id)
+                    deletingScene = scene
                 } label: {
                     Label("削除", systemImage: "trash")
                 }
@@ -137,7 +159,7 @@ struct SceneListView: View {
             }
             if frameStore.scenes.count > 1 {
                 Button(role: .destructive) {
-                    frameStore.deleteScene(scene.id)
+                    deletingScene = scene
                 } label: {
                     Label("シーンを削除", systemImage: "trash")
                 }

@@ -9,6 +9,7 @@ struct FrameDetailScrubberView: View {
 
     @State private var isPlaying = false
     @State private var fps: Double = 12
+    @State private var pendingDeleteIndex: Int? = nil
 
     private let timer = Timer.publish(every: 1.0 / 24.0, on: .main, in: .common).autoconnect()
     @State private var lastTickDate = Date()
@@ -50,6 +51,30 @@ struct FrameDetailScrubberView: View {
                 currentIndex = (currentIndex + 1) % frameStore.frames.count
             }
         }
+        .alert(
+            "このフレームを削除しますか？",
+            isPresented: Binding(
+                get: { pendingDeleteIndex != nil },
+                set: { if !$0 { pendingDeleteIndex = nil } }
+            )
+        ) {
+            Button("はい", role: .destructive) {
+                if let index = pendingDeleteIndex {
+                    frameStore.removeFrame(at: index)
+                    if frameStore.frames.isEmpty {
+                        dismiss()
+                    } else if index >= frameStore.frames.count {
+                        currentIndex = frameStore.frames.count - 1
+                    }
+                }
+                pendingDeleteIndex = nil
+            }
+            Button("いいえ", role: .cancel) {
+                pendingDeleteIndex = nil
+            }
+        } message: {
+            Text("写真アプリからも削除され、「最近削除した項目」に移動します。")
+        }
     }
 
     // MARK: - Top Bar
@@ -84,12 +109,7 @@ struct FrameDetailScrubberView: View {
             // このフレームを削除ボタン
             Button(role: .destructive) {
                 isPlaying = false
-                frameStore.removeFrame(at: safeIndex)
-                if frameStore.frames.isEmpty {
-                    dismiss()
-                } else if safeIndex >= frameStore.frames.count {
-                    currentIndex = frameStore.frames.count - 1
-                }
+                pendingDeleteIndex = safeIndex
             } label: {
                 Image(systemName: "trash")
                     .font(.body.bold())
