@@ -9,10 +9,16 @@ struct MainView: View {
     @StateObject private var frameStore = FrameStore()
 
     @State private var onionOpacity: Double = 0.4
+    @State private var onionSaturation: Double = 1.0
+    @State private var onionBrightness: Double = 0.0
+    @State private var onionTint: OnionTintOption = .none
     @State private var showOnionSkin = true
     @State private var showGrid = true
+
     @State private var permissionsGranted = false
     @State private var showFrameGrid = false
+    @State private var showSettings = false
+    @State private var showSceneList = false
     @State private var isSaving = false
     @State private var toast: String? = nil
 
@@ -36,6 +42,19 @@ struct MainView: View {
         .onDisappear { camera.stopSession() }
         .sheet(isPresented: $showFrameGrid) {
             FrameGridView(frameStore: frameStore)
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView(
+                showGrid: $showGrid,
+                showOnionSkin: $showOnionSkin,
+                onionOpacity: $onionOpacity,
+                onionSaturation: $onionSaturation,
+                onionBrightness: $onionBrightness,
+                onionTint: $onionTint
+            )
+        }
+        .sheet(isPresented: $showSceneList) {
+            SceneListView(frameStore: frameStore)
         }
     }
 
@@ -66,11 +85,14 @@ struct MainView: View {
                 )
                 .frame(width: geo.size.width, height: geo.size.height)
 
-                // オニオンスキン（前フレーム半透明表示）
+                // オニオンスキン（前フレーム半透明＋色彩調整表示）
                 if showOnionSkin {
                     OnionSkinOverlay(
                         image: frameStore.lastFrame,
-                        opacity: onionOpacity
+                        opacity: onionOpacity,
+                        saturation: onionSaturation,
+                        brightness: onionBrightness,
+                        tintOption: onionTint
                     )
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
@@ -101,12 +123,26 @@ struct MainView: View {
     private var viewfinderControlsOverlay: some View {
         VStack {
             HStack {
-                Label("\(frameStore.frameCount) コマ", systemImage: "photo.stack.fill")
-                    .font(.subheadline.bold())
+                // シーン切替 ＋ コマ数表示ボタン
+                Button {
+                    showSceneList = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "folder.fill")
+                            .foregroundColor(.yellow)
+                        Text(frameStore.currentSceneName)
+                            .fontWeight(.bold)
+                        Text("・ \(frameStore.frameCount) コマ")
+                        Image(systemName: "chevron.down")
+                            .font(.caption.bold())
+                            .foregroundColor(.white.opacity(0.8))
+                    }
+                    .font(.subheadline)
                     .foregroundColor(.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(.ultraThinMaterial, in: Capsule())
+                }
 
                 Spacer()
             }
@@ -148,8 +184,8 @@ struct MainView: View {
     // MARK: - Right Control Bar
     private var rightControlBar: some View {
         VStack {
-            // 上部トグルボタン群
-            VStack(spacing: 20) {
+            // 上部ボタン群
+            VStack(spacing: 22) {
                 // オニオンスキン ON/OFF
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -169,19 +205,17 @@ struct MainView: View {
                     .foregroundColor(showOnionSkin ? .yellow : .white)
                 }
 
-                // グリッド ON/OFF
+                // 設定ボタン（グリッド有無・前フレーム色彩調整）
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        showGrid.toggle()
-                    }
+                    showSettings = true
                 } label: {
                     VStack(spacing: 4) {
-                        Image(systemName: "grid")
+                        Image(systemName: "gearshape.fill")
                             .font(.title2)
-                        Text("グリッド")
+                        Text("設定")
                             .font(.caption2)
                     }
-                    .foregroundColor(showGrid ? .yellow : .white)
+                    .foregroundColor(.white)
                 }
             }
             .padding(.top, 36)

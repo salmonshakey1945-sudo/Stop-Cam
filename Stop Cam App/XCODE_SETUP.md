@@ -41,10 +41,14 @@ Xcode を起動
    - `Camera/OnionSkinOverlay.swift`
    - `Camera/GridOverlay.swift`
    - `Camera/FocusIndicatorView.swift`
+   - `Frames/SceneModel.swift`
    - `Frames/FrameStore.swift`
    - `Frames/FrameGridView.swift`
+   - `Frames/FrameDetailScrubberView.swift`
+   - `Frames/SceneListView.swift`
    - `Photos/PhotoLibraryManager.swift`
    - `UI/MainView.swift`
+   - `UI/SettingsView.swift`
 
 4. 自動生成された `ContentView.swift` を削除（右クリック → Delete → Move to Trash）
 
