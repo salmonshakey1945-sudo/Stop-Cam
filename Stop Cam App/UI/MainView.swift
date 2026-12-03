@@ -145,6 +145,15 @@ struct MainView: View {
                 }
 
                 Spacer()
+
+                if camera.isFocusLocked {
+                    Label("AE/AF固定中", systemImage: "lock.fill")
+                        .font(.caption.bold())
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color.yellow, in: Capsule())
+                }
             }
             .padding(.top, 12)
             .padding(.horizontal, 16)
@@ -203,6 +212,23 @@ struct MainView: View {
                             .font(.caption2)
                     }
                     .foregroundColor(showOnionSkin ? .yellow : .white)
+                }
+
+                // ピント・露出固定（AE/AFロック）
+                Button {
+                    camera.toggleFocusLock()
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(
+                            systemName: camera.isFocusLocked
+                                ? "lock.fill"
+                                : "lock.open"
+                        )
+                        .font(.title2)
+                        Text(camera.isFocusLocked ? "固定中" : "ピント固定")
+                            .font(.caption2)
+                    }
+                    .foregroundColor(camera.isFocusLocked ? .yellow : .white)
                 }
 
                 // 設定ボタン（グリッド有無・前フレーム色彩調整）
@@ -314,6 +340,11 @@ struct MainView: View {
 
     /// タップ位置にピントを合わせ、黄色枠を表示する
     private func handleFocusTap(viewPoint: CGPoint, devicePoint: CGPoint) {
+        if camera.isFocusLocked {
+            showToast("🔒 ピント固定中（解除すると変更できます）")
+            return
+        }
+
         camera.focus(at: devicePoint)
 
         focusHideWorkItem?.cancel()

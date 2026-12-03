@@ -7,6 +7,7 @@ class CameraViewModel: NSObject, ObservableObject {
 
     // MARK: - Published
     @Published var isSessionRunning = false
+    @Published var isFocusLocked = false
     @Published var errorMessage: String? = nil
 
     // MARK: - Internal
@@ -48,6 +49,9 @@ class CameraViewModel: NSObject, ObservableObject {
         if session.canAddOutput(photoOutput) {
             session.addOutput(photoOutput)
         }
+
+        // 起動時から常時オートフォーカスをオフにし、勝手なピント追従を防ぐ
+        configureSingleShotFocus(on: camera)
 
         session.commitConfiguration()
 
@@ -107,11 +111,26 @@ class CameraViewModel: NSObject, ObservableObject {
         }
     }
 
-    // MARK: - Focus
+    // MARK: - Focus & Lock
+
+    private func configureSingleShotFocus(on device: AVCaptureDevice) {
+        do {
+            try device.lockForConfiguration()
+            if device.isFocusPointOfInterestSupported {
+                device.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5)
+            }
+            if device.isFocusModeSupported(.autoFocus) {
+                device.focusMode = .autoFocus
+            }
+            device.unlockForConfiguration()
+        } catch {
+            // ロック失敗時は無視
+        }
+    }
 
     /// 指定した正規化座標（0.0〜1.0）にピント・露出を合わせる
     func focus(at devicePoint: CGPoint) {
-        guard let device = currentDevice else { return }
+        guard !isFocusLocked, let device = currentDevice else { return }
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -129,6 +148,48 @@ class CameraViewModel: NSObject, ObservableObject {
                     }
                 }
                 device.unlockForConfiguration()
+            } catch {
+                // ロック失敗時は無視
+            }
+        }
+    }
+
+    /// ピント・露出・ホワイトバランスの固定を切り替える
+    func toggleFocusLock() {
+        setFocusLocked(!isFocusLocked)
+    }
+
+    func setFocusLocked(_ locked: Bool) {
+        guard let device = currentDevice else { return }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try device.lockForConfiguration()
+                if locked {
+                    if device.isFocusModeSupported(.locked) {
+                        device.focusMode = .locked
+                    }
+                    if device.isExposureModeSupported(.locked) {
+                        device.exposureMode = .locked
+                    }
+                    if device.isWhiteBalanceModeSupported(.locked) {
+                        device.whiteBalanceMode = .locked
+                    }
+                } else {
+                    if device.isFocusModeSupported(.autoFocus) {
+                        device.focusMode = .autoFocus
+                    }
+                    if device.isExposureModeSupported(.autoExpose) {
+                        device.exposureMode = .autoExpose
+                    }
+                    if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                        device.whiteBalanceMode = .continuousAutoWhiteBalance
+                    }
+                }
+                device.unlockForConfiguration()
+                DispatchQueue.main.async {
+                    self.isFocusLocked = locked
+                }
             } catch {
                 // ロック失敗時は無視
             }
