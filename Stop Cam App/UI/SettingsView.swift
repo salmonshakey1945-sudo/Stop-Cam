@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// 撮影設定・オニオンスキン色彩調整画面
+/// 撮影設定・オニオンスキン色彩調整・AI設定画面
 struct SettingsView: View {
     @Binding var showGrid: Bool
     @Binding var showOnionSkin: Bool
+    @Binding var useAISubjectOnly: Bool
     @Binding var onionOpacity: Double
     @Binding var onionSaturation: Double
     @Binding var onionBrightness: Double
@@ -18,6 +19,15 @@ struct SettingsView: View {
                 Section("撮影ガイド") {
                     Toggle("グリッド線（縦横2本）", isOn: $showGrid)
                     Toggle("前フレーム表示（オニオンスキン）", isOn: $showOnionSkin)
+                }
+
+                // AI設定
+                Section {
+                    Toggle("AI 被写体のみ前フレーム", isOn: $useAISubjectOnly)
+                } header: {
+                    Text("AI 機能（オフライン動作）")
+                } footer: {
+                    Text("オンにすると、前フレームの背景を自動で取り除き、被写体だけを半透明で重ねて表示します。")
                 }
 
                 // 前フレームの色彩設定

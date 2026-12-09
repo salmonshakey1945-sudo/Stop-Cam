@@ -7,6 +7,7 @@ struct MainView: View {
     // MARK: - State
     @StateObject private var camera = CameraViewModel()
     @StateObject private var frameStore = FrameStore()
+    @StateObject private var motionGuide = MotionGuideManager()
 
     @State private var onionOpacity: Double = 0.4
     @State private var onionSaturation: Double = 1.0
@@ -14,11 +15,16 @@ struct MainView: View {
     @State private var onionTint: OnionTintOption = .none
     @State private var showOnionSkin = true
     @State private var showGrid = true
+    @State private var useAISubjectOnly = false
+
+    @State private var subjectOnlyLastFrame: UIImage? = nil
+    @State private var isExtractingSubject = false
 
     @State private var permissionsGranted = false
     @State private var showFrameGrid = false
     @State private var showSettings = false
     @State private var showSceneList = false
+    @State private var showMotionGuideSetup = false
     @State private var isSaving = false
     @State private var toast: String? = nil
 
@@ -40,6 +46,12 @@ struct MainView: View {
         }
         .onAppear { requestPermissions() }
         .onDisappear { camera.stopSession() }
+        .onChange(of: frameStore.lastFrame) { _, _ in
+            updateSubjectMaskIfNeeded()
+        }
+        .onChange(of: useAISubjectOnly) { _, _ in
+            updateSubjectMaskIfNeeded()
+        }
         .sheet(isPresented: $showFrameGrid) {
             FrameGridView(frameStore: frameStore)
         }
@@ -47,6 +59,7 @@ struct MainView: View {
             SettingsView(
                 showGrid: $showGrid,
                 showOnionSkin: $showOnionSkin,
+                useAISubjectOnly: $useAISubjectOnly,
                 onionOpacity: $onionOpacity,
                 onionSaturation: $onionSaturation,
                 onionBrightness: $onionBrightness,
@@ -55,6 +68,12 @@ struct MainView: View {
         }
         .sheet(isPresented: $showSceneList) {
             SceneListView(frameStore: frameStore)
+        }
+        .sheet(isPresented: $showMotionGuideSetup) {
+            MotionGuideSetupView(
+                guide: motionGuide,
+                referenceImage: frameStore.lastFrame
+            )
         }
     }
 
@@ -85,10 +104,14 @@ struct MainView: View {
                 )
                 .frame(width: geo.size.width, height: geo.size.height)
 
-                // オニオンスキン（前フレーム半透明＋色彩調整表示）
+                // オニオンスキン（通常 or AI被写体のみ）
                 if showOnionSkin {
+                    let displayImage = useAISubjectOnly
+                        ? (subjectOnlyLastFrame ?? frameStore.lastFrame)
+                        : frameStore.lastFrame
+
                     OnionSkinOverlay(
-                        image: frameStore.lastFrame,
+                        image: displayImage,
                         opacity: onionOpacity,
                         saturation: onionSaturation,
                         brightness: onionBrightness,
@@ -102,6 +125,11 @@ struct MainView: View {
                 if showGrid {
                     GridOverlay()
                         .frame(width: geo.size.width, height: geo.size.height)
+                }
+
+                // AI移動量ガイド（目印のみ描画）
+                if motionGuide.isActive || motionGuide.isPickingTarget {
+                    MotionGuideOverlay(guide: motionGuide, viewSize: geo.size)
                 }
 
                 // タップ時の黄色フォーカス枠
@@ -122,7 +150,7 @@ struct MainView: View {
     // MARK: - Viewfinder Controls Overlay (セーフエリア内に配置)
     private var viewfinderControlsOverlay: some View {
         VStack {
-            HStack {
+            HStack(spacing: 8) {
                 // シーン切替 ＋ コマ数表示ボタン
                 Button {
                     showSceneList = true
@@ -144,7 +172,36 @@ struct MainView: View {
                     .background(.ultraThinMaterial, in: Capsule())
                 }
 
+                if useAISubjectOnly {
+                    Label(
+                        isExtractingSubject ? "AI抽出中" : "AI被写体",
+                        systemImage: "person.crop.rectangle"
+                    )
+                    .font(.caption.bold())
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                }
+
                 Spacer()
+
+                if motionGuide.isActive {
+                    HStack(spacing: 6) {
+                        Text("🎯 残り \(motionGuide.remainingFrames) コマ")
+                            .font(.caption.bold())
+                        Button {
+                            motionGuide.stop()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.caption)
+                        }
+                    }
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.yellow, in: Capsule())
+                }
 
                 if camera.isFocusLocked {
                     Label("AE/AF固定中", systemImage: "lock.fill")
@@ -194,7 +251,7 @@ struct MainView: View {
     private var rightControlBar: some View {
         VStack {
             // 上部ボタン群
-            VStack(spacing: 22) {
+            VStack(spacing: 18) {
                 // オニオンスキン ON/OFF
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -231,7 +288,22 @@ struct MainView: View {
                     .foregroundColor(camera.isFocusLocked ? .yellow : .white)
                 }
 
-                // 設定ボタン（グリッド有無・前フレーム色彩調整）
+                // AI移動量ガイド
+                Button {
+                    showMotionGuideSetup = true
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: "sparkles")
+                            .font(.title2)
+                        Text("AIガイド")
+                            .font(.caption2)
+                    }
+                    .foregroundColor(
+                        (motionGuide.isActive || motionGuide.isPickingTarget) ? .yellow : .white
+                    )
+                }
+
+                // 設定ボタン（グリッド有無・前フレーム色彩・AI被写体設定）
                 Button {
                     showSettings = true
                 } label: {
@@ -244,7 +316,7 @@ struct MainView: View {
                     .foregroundColor(.white)
                 }
             }
-            .padding(.top, 36)
+            .padding(.top, 28)
 
             Spacer()
 
@@ -295,7 +367,7 @@ struct MainView: View {
                         .stroke(.white.opacity(0.5), lineWidth: 1.5)
                 )
             }
-            .padding(.bottom, 36)
+            .padding(.bottom, 32)
         }
         .frame(width: 112)
         .frame(maxHeight: .infinity)
@@ -338,6 +410,23 @@ struct MainView: View {
         }
     }
 
+    /// AI被写体抽出がONのとき、直近フレームから背景を除いた画像を生成する
+    private func updateSubjectMaskIfNeeded() {
+        guard useAISubjectOnly, let source = frameStore.lastFrame else {
+            subjectOnlyLastFrame = nil
+            return
+        }
+
+        isExtractingSubject = true
+        Task {
+            let extracted = await SubjectMaskGenerator.shared.extractSubjectImage(from: source)
+            await MainActor.run {
+                self.subjectOnlyLastFrame = extracted
+                self.isExtractingSubject = false
+            }
+        }
+    }
+
     /// タップ位置にピントを合わせ、黄色枠を表示する
     private func handleFocusTap(viewPoint: CGPoint, devicePoint: CGPoint) {
         if camera.isFocusLocked {
@@ -360,7 +449,7 @@ struct MainView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: workItem)
     }
 
-    /// シャッター → フレーム追加 → 写真アプリ保存
+    /// シャッター → フレーム追加 → 写真アプリ保存 → AIガイド更新
     private func captureFrame() {
         isSaving = true
         camera.capturePhoto { image in
@@ -372,6 +461,18 @@ struct MainView: View {
 
             // アプリ内フレームに追加（オニオンスキン更新）
             let fileName = frameStore.addFrame(image)
+
+            // AI移動量ガイドがONなら次のコマへ進める
+            if motionGuide.isActive {
+                Task {
+                    let reachedGoal = await motionGuide.advanceStep(withCapturedImage: image)
+                    if reachedGoal {
+                        await MainActor.run {
+                            showToast("🏁 目標フレーム数に到達しました！")
+                        }
+                    }
+                }
+            }
 
             // 写真アプリの「StopCam」アルバムへ保存し、アセットIDを紐付ける
             PhotoLibraryManager.shared.saveImage(image) { assetID in

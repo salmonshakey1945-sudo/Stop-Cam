@@ -47,6 +47,10 @@ Xcode を起動
    - `Frames/FrameDetailScrubberView.swift`
    - `Frames/SceneListView.swift`
    - `Photos/PhotoLibraryManager.swift`
+   - `AI/SubjectMaskGenerator.swift`
+   - `AI/MotionGuideManager.swift`
+   - `AI/MotionGuideOverlay.swift`
+   - `AI/MotionGuideSetupView.swift`
    - `UI/MainView.swift`
    - `UI/SettingsView.swift`
 
