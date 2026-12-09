@@ -144,7 +144,7 @@ class FrameStore: ObservableObject {
         saveMetadata()
     }
 
-    /// 現在のシーンの全フレームを削除し、写真アプリからも最近削除した項目へ移動する
+    /// 現在のシーンの全フレームを削除し、写真アプリからも最近削除した項目へ移動・パレットもリセットする
     func clear() {
         guard let sceneIdx = scenes.firstIndex(where: { $0.id == currentSceneID }) else { return }
 
@@ -157,7 +157,53 @@ class FrameStore: ObservableObject {
         try? FileManager.default.removeItem(at: dir)
         scenes[sceneIdx].frameFileNames.removeAll()
         scenes[sceneIdx].frameAssetIDs.removeAll()
+        scenes[sceneIdx].paletteHexColors = SceneFolder.defaultPaletteHexes
         frames.removeAll()
+        saveMetadata()
+    }
+
+    /// 編集済み（FX描き込み済み）の画像で指定インデックスのフレームを更新する
+    func updateFrame(at index: Int, with newImage: UIImage) {
+        guard let sceneIdx = scenes.firstIndex(where: { $0.id == currentSceneID }),
+              index >= 0, index < frames.count else { return }
+
+        let fileName = scenes[sceneIdx].frameFileNames[index]
+        let fileURL = sceneDirectory(for: currentSceneID).appendingPathComponent(fileName)
+        if let data = newImage.jpegData(compressionQuality: 0.92) {
+            try? data.write(to: fileURL)
+        }
+
+        frames[index] = newImage
+
+        // 写真アプリにも編集後の画像を保存し、紐付けを更新
+        PhotoLibraryManager.shared.saveImage(newImage) { [weak self] assetID in
+            guard let self, let assetID else { return }
+            self.attachAssetID(assetID, toFileName: fileName)
+        }
+    }
+
+    // MARK: - Scene Palette Management
+
+    var currentPaletteHexes: [String] {
+        currentScene?.paletteHexColors ?? SceneFolder.defaultPaletteHexes
+    }
+
+    func addPaletteHex(_ hex: String) {
+        guard let sceneIdx = scenes.firstIndex(where: { $0.id == currentSceneID }) else { return }
+        if !scenes[sceneIdx].paletteHexColors.contains(hex) {
+            scenes[sceneIdx].paletteHexColors.append(hex)
+            if scenes[sceneIdx].paletteHexColors.count > 12 {
+                scenes[sceneIdx].paletteHexColors.removeFirst()
+            }
+            saveMetadata()
+        }
+    }
+
+    func removePaletteHex(at index: Int) {
+        guard let sceneIdx = scenes.firstIndex(where: { $0.id == currentSceneID }),
+              index >= 0,
+              index < scenes[sceneIdx].paletteHexColors.count else { return }
+        scenes[sceneIdx].paletteHexColors.remove(at: index)
         saveMetadata()
     }
 

@@ -10,6 +10,7 @@ struct FrameDetailScrubberView: View {
     @State private var isPlaying = false
     @State private var fps: Double = 12
     @State private var pendingDeleteIndex: Int? = nil
+    @State private var isEditingCurrentFrame = false
 
     private let timer = Timer.publish(every: 1.0 / 24.0, on: .main, in: .common).autoconnect()
     @State private var lastTickDate = Date()
@@ -75,6 +76,13 @@ struct FrameDetailScrubberView: View {
         } message: {
             Text("写真アプリからも削除され、「最近削除した項目」に移動します。")
         }
+        .fullScreenCover(isPresented: $isEditingCurrentFrame) {
+            let safeIndex = min(max(currentIndex, 0), max(frameStore.frames.count - 1, 0))
+            FrameDrawingEditorView(
+                frameStore: frameStore,
+                frameIndex: safeIndex
+            )
+        }
     }
 
     // MARK: - Top Bar
@@ -105,6 +113,19 @@ struct FrameDetailScrubberView: View {
                 .foregroundColor(.white)
 
             Spacer()
+
+            // 編集（ペン描き込み）ボタン
+            Button {
+                isPlaying = false
+                isEditingCurrentFrame = true
+            } label: {
+                Label("編集", systemImage: "pencil.tip.crop.circle")
+                    .font(.subheadline.bold())
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.yellow, in: Capsule())
+            }
 
             // このフレームを削除ボタン
             Button(role: .destructive) {
