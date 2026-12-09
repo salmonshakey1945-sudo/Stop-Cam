@@ -74,16 +74,13 @@ struct FrameDrawingEditorView: View {
                         leftToolSidebar
                             .zIndex(10)
 
-                        // 中央：描画キャンバス（2本指で拡大・傾け・移動）
-                        canvasArea(baseImage: baseImage)
-                    }
+                        // 中央：描画キャンバス ＋ ツールボタン横に浮かぶ設定パネル
+                        ZStack(alignment: .topLeading) {
+                            canvasArea(baseImage: baseImage)
 
-                    // 下部：選択中ツールの詳細設定（再タップで開閉）
-                    if (activeTool == .pen && showPenOptions)
-                        || (activeTool == .eraser && showEraserOptions)
-                        || activeTool == .eyedropper {
-                        bottomOptionsBar
-                            .zIndex(10)
+                            floatingToolOptions
+                                .zIndex(10)
+                        }
                     }
                 }
             }
@@ -411,20 +408,16 @@ struct FrameDrawingEditorView: View {
         }
     }
 
-    // MARK: - Bottom Options Bar
-    private var bottomOptionsBar: some View {
-        VStack(spacing: 10) {
-            if activeTool == .eyedropper {
-                Text("画像の上をタップして色を抽出します")
-                    .font(.subheadline.bold())
-                    .foregroundColor(.yellow)
-                    .padding(.vertical, 6)
-            } else if activeTool == .pen && showPenOptions {
-                // パレット ＋ カラーサークル
-                HStack(spacing: 12) {
+    // MARK: - Floating Tool Options (ボタン横に半透明黒背景で表示)
+    @ViewBuilder
+    private var floatingToolOptions: some View {
+        if activeTool == .pen && showPenOptions {
+            VStack(alignment: .leading, spacing: 12) {
+                // カラーサークル ＋ シーン別パレット
+                HStack(spacing: 10) {
                     ColorPicker("", selection: $penColor, supportsOpacity: false)
                         .labelsHidden()
-                        .frame(width: 36, height: 36)
+                        .frame(width: 34, height: 34)
 
                     Button {
                         frameStore.addPaletteHex(penColor.toHexString())
@@ -434,10 +427,10 @@ struct FrameDrawingEditorView: View {
                             .foregroundColor(.yellow)
                     }
 
-                    Divider().frame(height: 24)
+                    Divider().frame(height: 22).background(Color.white.opacity(0.3))
 
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 8) {
                             ForEach(
                                 Array(frameStore.currentPaletteHexes.enumerated()),
                                 id: \.offset
@@ -445,9 +438,9 @@ struct FrameDrawingEditorView: View {
                                 let c = Color(hex: hex)
                                 Circle()
                                     .fill(c)
-                                    .frame(width: 28, height: 28)
+                                    .frame(width: 26, height: 26)
                                     .overlay(
-                                        Circle().stroke(Color.white.opacity(0.7), lineWidth: 1.5)
+                                        Circle().stroke(Color.white.opacity(0.75), lineWidth: 1.5)
                                     )
                                     .onTapGesture {
                                         penColor = c
@@ -465,40 +458,69 @@ struct FrameDrawingEditorView: View {
                     }
                 }
 
-                // 太さ ＋ 透明度スライダー
-                HStack(spacing: 20) {
-                    HStack(spacing: 8) {
-                        Text("太さ \(Int(penWidth))")
-                            .font(.caption.monospacedDigit())
-                            .foregroundColor(.white.opacity(0.8))
-                            .frame(width: 56, alignment: .leading)
-                        Slider(value: $penWidth, in: 2...60)
-                            .tint(.yellow)
-                    }
-
-                    HStack(spacing: 8) {
-                        Text("濃さ \(Int(penOpacity * 100))%")
-                            .font(.caption.monospacedDigit())
-                            .foregroundColor(.white.opacity(0.8))
-                            .frame(width: 64, alignment: .leading)
-                        Slider(value: $penOpacity, in: 0.05...1.0)
-                            .tint(.yellow)
-                    }
-                }
-            } else if activeTool == .eraser && showEraserOptions {
+                // 太さスライダー
                 HStack(spacing: 8) {
-                    Text("消しゴム太さ \(Int(eraserWidth))")
+                    Text("太さ \(Int(penWidth))")
                         .font(.caption.monospacedDigit())
-                        .foregroundColor(.white.opacity(0.8))
-                        .frame(width: 110, alignment: .leading)
-                    Slider(value: $eraserWidth, in: 4...80)
+                        .foregroundColor(.white)
+                        .frame(width: 58, alignment: .leading)
+                    Slider(value: $penWidth, in: 2...60)
+                        .tint(.yellow)
+                }
+
+                // 濃さ（透明度）スライダー
+                HStack(spacing: 8) {
+                    Text("濃さ \(Int(penOpacity * 100))%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundColor(.white)
+                        .frame(width: 64, alignment: .leading)
+                    Slider(value: $penOpacity, in: 0.05...1.0)
                         .tint(.yellow)
                 }
             }
+            .padding(14)
+            .frame(maxWidth: 320)
+            .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(Color.white.opacity(0.18), lineWidth: 1)
+            )
+            .padding(.top, 16)
+            .padding(.leading, 12)
+            .transition(.opacity)
+        } else if activeTool == .eraser && showEraserOptions {
+            HStack(spacing: 8) {
+                Text("太さ \(Int(eraserWidth))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundColor(.white)
+                    .frame(width: 58, alignment: .leading)
+                Slider(value: $eraserWidth, in: 4...80)
+                    .tint(.yellow)
+            }
+            .padding(14)
+            .frame(width: 240)
+            .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(Color.white.opacity(0.18), lineWidth: 1)
+            )
+            .padding(.top, 90)
+            .padding(.leading, 12)
+            .transition(.opacity)
+        } else if activeTool == .eyedropper {
+            Text("画像の上をタップして色を抽出")
+                .font(.caption.bold())
+                .foregroundColor(.yellow)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color.black.opacity(0.78), in: Capsule())
+                .overlay(
+                    Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1)
+                )
+                .padding(.top, 168)
+                .padding(.leading, 12)
+                .transition(.opacity)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .background(Color.black.opacity(0.92))
     }
 
     // MARK: - Helpers
