@@ -752,11 +752,11 @@ private struct CanvasTouchOverlay: UIViewRepresentable {
             guard let coordinator, !coordinator.isTwoFingerActive else { return }
             let allCount = event?.allTouches?.count ?? touches.count
             if allCount > 1 {
-                coordinator.onDrawCancelled()
+                coordinator.parent.onDrawCancelled()
                 return
             }
             if let touch = touches.first {
-                coordinator.onDrawBegan(touch.location(in: self))
+                coordinator.parent.onDrawBegan(touch.location(in: self))
             }
         }
 
@@ -764,23 +764,23 @@ private struct CanvasTouchOverlay: UIViewRepresentable {
             guard let coordinator, !coordinator.isTwoFingerActive else { return }
             let allCount = event?.allTouches?.count ?? touches.count
             if allCount > 1 {
-                coordinator.onDrawCancelled()
+                coordinator.parent.onDrawCancelled()
                 return
             }
             if let touch = touches.first {
-                coordinator.onDrawMoved(touch.location(in: self))
+                coordinator.parent.onDrawMoved(touch.location(in: self))
             }
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
             guard let coordinator, !coordinator.isTwoFingerActive else { return }
             if let touch = touches.first {
-                coordinator.onDrawEnded(touch.location(in: self))
+                coordinator.parent.onDrawEnded(touch.location(in: self))
             }
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-            coordinator?.onDrawCancelled()
+            coordinator?.parent.onDrawCancelled()
         }
     }
 }
