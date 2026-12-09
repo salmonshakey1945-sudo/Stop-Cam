@@ -6,6 +6,7 @@ enum DrawingTool {
     case pen
     case eraser
     case eyedropper
+    case pan
 }
 
 /// 1本のストローク（正規化座標 0.0〜1.0 で保持）
@@ -30,6 +31,9 @@ struct FrameDrawingEditorView: View {
     @State private var currentStroke: DrawingStroke? = nil
 
     @State private var activeTool: DrawingTool = .pen
+    @State private var showPenOptions = true
+    @State private var showEraserOptions = true
+
     @State private var penColor: Color = .white
     @State private var penWidth: CGFloat = 14
     @State private var penOpacity: Double = 0.8
@@ -37,6 +41,20 @@ struct FrameDrawingEditorView: View {
 
     @State private var showPreviousFrame = false
     @State private var isSaving = false
+
+    // MARK: - Viewport Transform State (拡大・傾け・移動)
+    @State private var zoomScale: CGFloat = 1.0
+    @GestureState private var pinchScale: CGFloat = 1.0
+
+    @State private var rotationAngle: Angle = .zero
+    @GestureState private var gestureRotation: Angle = .zero
+
+    @State private var panOffset: CGSize = .zero
+    @GestureState private var gesturePan: CGSize = .zero
+
+    private var isTransformed: Bool {
+        abs(zoomScale - 1.0) > 0.01 || abs(rotationAngle.degrees) > 0.5 || panOffset != .zero
+    }
 
     private var baseImage: UIImage? {
         guard frameIndex >= 0, frameIndex < frameStore.frames.count else { return nil }
@@ -93,6 +111,24 @@ struct FrameDrawingEditorView: View {
                 }
             }
 
+            // 拡大・傾きリセットボタン
+            if isTransformed {
+                Button {
+                    withAnimation(.spring(response: 0.25)) {
+                        zoomScale = 1.0
+                        rotationAngle = .zero
+                        panOffset = .zero
+                    }
+                } label: {
+                    Label("表示リセット", systemImage: "arrow.counterclockwise")
+                        .font(.caption.bold())
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.white.opacity(0.18), in: Capsule())
+                }
+            }
+
             // 元に戻す（Undo）
             Button {
                 if !strokes.isEmpty {
@@ -132,191 +168,323 @@ struct FrameDrawingEditorView: View {
     // MARK: - Canvas Area
     private func canvasArea(baseImage: UIImage) -> some View {
         GeometryReader { geo in
-            let fitted = aspectFitRect(imageSize: baseImage.size, in: geo.size)
+            let fittedSize = aspectFitSize(imageSize: baseImage.size, in: geo.size)
+            let totalScale = min(max(zoomScale * pinchScale, 0.5), 6.0)
+            let totalRotation = rotationAngle + gestureRotation
+            let totalOffset = CGSize(
+                width: panOffset.width + gesturePan.width,
+                height: panOffset.height + gesturePan.height
+            )
 
             ZStack {
-                // 1. 元のフレーム写真
-                Image(uiImage: baseImage)
-                    .resizable()
-                    .frame(width: fitted.width, height: fitted.height)
-                    .position(x: fitted.midX, y: fitted.midY)
+                Color.black
 
-                // 2. 前のフレーム（描き込み済み・半透明）
-                if showPreviousFrame, let prev = previousFrame {
-                    Image(uiImage: prev)
+                // 変換（拡大・傾け・移動）をまとめて適用するキャンバスグループ
+                ZStack {
+                    // 1. 元のフレーム写真
+                    Image(uiImage: baseImage)
                         .resizable()
-                        .opacity(0.35)
-                        .frame(width: fitted.width, height: fitted.height)
-                        .position(x: fitted.midX, y: fitted.midY)
-                        .allowsHitTesting(false)
-                }
+                        .frame(width: fittedSize.width, height: fittedSize.height)
 
-                // 3. 描き込みレイヤー（消しゴムが元写真を消さないよう透明レイヤー内で描画）
-                Canvas { context, _ in
-                    context.drawLayer { layerContext in
-                        let allStrokes = strokes + (currentStroke.map { [$0] } ?? [])
-                        for stroke in allStrokes {
-                            guard !stroke.points.isEmpty else { continue }
-                            let path = buildPath(from: stroke.points, size: fitted.size)
-                            let style = StrokeStyle(
-                                lineWidth: stroke.lineWidthRatio * fitted.width,
-                                lineCap: .round,
-                                lineJoin: .round
-                            )
+                    // 2. 前のフレーム（描き込み済み・半透明）
+                    if showPreviousFrame, let prev = previousFrame {
+                        Image(uiImage: prev)
+                            .resizable()
+                            .opacity(0.35)
+                            .frame(width: fittedSize.width, height: fittedSize.height)
+                            .allowsHitTesting(false)
+                    }
 
-                            if stroke.isEraser {
-                                layerContext.blendMode = .clear
-                                layerContext.stroke(path, with: .color(.black), style: style)
-                            } else {
-                                layerContext.blendMode = .normal
-                                layerContext.stroke(
-                                    path,
-                                    with: .color(stroke.color.opacity(stroke.opacity)),
-                                    style: style
+                    // 3. 描き込みレイヤー（.position を使わないため座標ズレが起きない）
+                    Canvas { context, size in
+                        context.drawLayer { layerContext in
+                            let allStrokes = strokes + (currentStroke.map { [$0] } ?? [])
+                            for stroke in allStrokes {
+                                guard !stroke.points.isEmpty else { continue }
+                                let path = buildPath(from: stroke.points, size: size)
+                                let style = StrokeStyle(
+                                    lineWidth: stroke.lineWidthRatio * size.width,
+                                    lineCap: .round,
+                                    lineJoin: .round
                                 )
+
+                                if stroke.isEraser {
+                                    layerContext.blendMode = .clear
+                                    layerContext.stroke(path, with: .color(.black), style: style)
+                                } else {
+                                    layerContext.blendMode = .normal
+                                    layerContext.stroke(
+                                        path,
+                                        with: .color(stroke.color.opacity(stroke.opacity)),
+                                        style: style
+                                    )
+                                }
                             }
                         }
                     }
+                    .frame(width: fittedSize.width, height: fittedSize.height)
+                    .contentShape(Rectangle())
+                    .gesture(drawingGesture(canvasSize: fittedSize, baseImage: baseImage))
                 }
-                .frame(width: fitted.width, height: fitted.height)
-                .position(x: fitted.midX, y: fitted.midY)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let nx = min(max(value.location.x / max(fitted.width, 1), 0), 1)
-                            let ny = min(max(value.location.y / max(fitted.height, 1), 0), 1)
-                            let pt = CGPoint(x: nx, y: ny)
-
-                            if activeTool == .eyedropper {
-                                if let picked = sampleColor(from: baseImage, at: pt) {
-                                    penColor = picked
-                                }
-                                return
-                            }
-
-                            if currentStroke == nil {
-                                let widthPx = (activeTool == .eraser) ? eraserWidth : penWidth
-                                currentStroke = DrawingStroke(
-                                    points: [pt],
-                                    color: penColor,
-                                    lineWidthRatio: widthPx / max(fitted.width, 1),
-                                    opacity: penOpacity,
-                                    isEraser: (activeTool == .eraser)
-                                )
-                            } else {
-                                currentStroke?.points.append(pt)
-                            }
-                        }
-                        .onEnded { value in
-                            if activeTool == .eyedropper {
-                                let nx = min(max(value.location.x / max(fitted.width, 1), 0), 1)
-                                let ny = min(max(value.location.y / max(fitted.height, 1), 0), 1)
-                                if let picked = sampleColor(from: baseImage, at: CGPoint(x: nx, y: ny)) {
-                                    penColor = picked
-                                }
-                                activeTool = .pen
-                                return
-                            }
-
-                            if let finished = currentStroke {
-                                strokes.append(finished)
-                                currentStroke = nil
-                            }
-                        }
-                )
+                .frame(width: fittedSize.width, height: fittedSize.height)
+                .scaleEffect(totalScale)
+                .rotationEffect(totalRotation)
+                .offset(totalOffset)
             }
             .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+            .simultaneousGesture(pinchAndRotateGesture)
         }
+    }
+
+    // MARK: - Gestures
+
+    /// 1本指での描画・スポイト・表示移動ジェスチャー
+    private func drawingGesture(canvasSize: CGSize, baseImage: UIImage) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                if activeTool == .pan {
+                    // 表示移動ツール時は親のオフセットを動かすためここでは何もしない
+                    return
+                }
+
+                let nx = min(max(value.location.x / max(canvasSize.width, 1), 0), 1)
+                let ny = min(max(value.location.y / max(canvasSize.height, 1), 0), 1)
+                let pt = CGPoint(x: nx, y: ny)
+
+                if activeTool == .eyedropper {
+                    if let picked = sampleColor(from: baseImage, at: pt) {
+                        penColor = picked
+                    }
+                    return
+                }
+
+                if currentStroke == nil {
+                    let widthPx = (activeTool == .eraser) ? eraserWidth : penWidth
+                    currentStroke = DrawingStroke(
+                        points: [pt],
+                        color: penColor,
+                        lineWidthRatio: widthPx / max(canvasSize.width, 1),
+                        opacity: penOpacity,
+                        isEraser: (activeTool == .eraser)
+                    )
+                } else {
+                    currentStroke?.points.append(pt)
+                }
+            }
+            .onEnded { value in
+                if activeTool == .pan {
+                    return
+                }
+
+                if activeTool == .eyedropper {
+                    let nx = min(max(value.location.x / max(canvasSize.width, 1), 0), 1)
+                    let ny = min(max(value.location.y / max(canvasSize.height, 1), 0), 1)
+                    if let picked = sampleColor(from: baseImage, at: CGPoint(x: nx, y: ny)) {
+                        penColor = picked
+                    }
+                    activeTool = .pen
+                    showPenOptions = true
+                    return
+                }
+
+                if let finished = currentStroke {
+                    strokes.append(finished)
+                    currentStroke = nil
+                }
+            }
+    }
+
+    /// 2本指での拡大縮小・傾け（回転）＋ 移動ツール時の1本指パン
+    private var pinchAndRotateGesture: some Gesture {
+        let zoomRotate = SimultaneousGesture(
+            MagnifyGesture()
+                .updating($pinchScale) { value, state, _ in
+                    state = value.magnification
+                }
+                .onEnded { value in
+                    zoomScale = min(max(zoomScale * value.magnification, 0.5), 6.0)
+                    currentStroke = nil
+                },
+            RotateGesture()
+                .updating($gestureRotation) { value, state, _ in
+                    state = value.rotation
+                }
+                .onEnded { value in
+                    rotationAngle += value.rotation
+                    currentStroke = nil
+                }
+        )
+
+        let pan = DragGesture(minimumDistance: 2)
+            .updating($gesturePan) { value, state, _ in
+                if activeTool == .pan {
+                    state = value.translation
+                }
+            }
+            .onEnded { value in
+                if activeTool == .pan {
+                    panOffset = CGSize(
+                        width: panOffset.width + value.translation.width,
+                        height: panOffset.height + value.translation.height
+                    )
+                }
+            }
+
+        return SimultaneousGesture(zoomRotate, pan)
     }
 
     // MARK: - Bottom Tool Bar
     private var bottomToolBar: some View {
         VStack(spacing: 12) {
-            // ツール切り替え（ペン / 消しゴム / スポイト）
-            HStack(spacing: 16) {
-                toolButton(tool: .pen, title: "ペン", icon: "pencil.tip")
-                toolButton(tool: .eraser, title: "消しゴム", icon: "eraser.fill")
-                toolButton(tool: .eyedropper, title: "スポイト", icon: "eyedropper")
+            // 固定ツールバー（ペン / 消しゴム / スポイト / 表示移動）
+            HStack(spacing: 12) {
+                Button {
+                    if activeTool == .pen {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            showPenOptions.toggle()
+                        }
+                    } else {
+                        activeTool = .pen
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            showPenOptions = true
+                        }
+                    }
+                } label: {
+                    toolLabel(
+                        title: "ペン",
+                        icon: "pencil.tip",
+                        isSelected: activeTool == .pen,
+                        chevron: activeTool == .pen ? (showPenOptions ? "chevron.down" : "chevron.up") : nil
+                    )
+                }
+
+                Button {
+                    if activeTool == .eraser {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            showEraserOptions.toggle()
+                        }
+                    } else {
+                        activeTool = .eraser
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            showEraserOptions = true
+                        }
+                    }
+                } label: {
+                    toolLabel(
+                        title: "消しゴム",
+                        icon: "eraser.fill",
+                        isSelected: activeTool == .eraser,
+                        chevron: activeTool == .eraser ? (showEraserOptions ? "chevron.down" : "chevron.up") : nil
+                    )
+                }
+
+                Button {
+                    activeTool = .eyedropper
+                } label: {
+                    toolLabel(
+                        title: "スポイト",
+                        icon: "eyedropper",
+                        isSelected: activeTool == .eyedropper,
+                        chevron: nil
+                    )
+                }
+
+                Button {
+                    activeTool = .pan
+                } label: {
+                    toolLabel(
+                        title: "移動",
+                        icon: "hand.draw",
+                        isSelected: activeTool == .pan,
+                        chevron: nil
+                    )
+                }
 
                 Spacer()
 
                 if activeTool == .eyedropper {
-                    Text("画像の上をタップして色を抽出")
+                    Text("画像をタップして色を抽出")
+                        .font(.caption.bold())
+                        .foregroundColor(.yellow)
+                } else if activeTool == .pan {
+                    Text("ドラッグで位置調整・2本指で拡大/回転")
                         .font(.caption.bold())
                         .foregroundColor(.yellow)
                 }
             }
 
-            if activeTool == .pen {
-                // パレット ＋ カラーサークル
-                HStack(spacing: 12) {
-                    ColorPicker("", selection: $penColor, supportsOpacity: false)
-                        .labelsHidden()
-                        .frame(width: 36, height: 36)
+            // ペン詳細オプション（ペン再タップで開閉）
+            if activeTool == .pen && showPenOptions {
+                VStack(spacing: 10) {
+                    // パレット ＋ カラーサークル
+                    HStack(spacing: 12) {
+                        ColorPicker("", selection: $penColor, supportsOpacity: false)
+                            .labelsHidden()
+                            .frame(width: 36, height: 36)
 
-                    // 現在の色をシーンパレットに追加ボタン
-                    Button {
-                        frameStore.addPaletteHex(penColor.toHexString())
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.title2)
-                            .foregroundColor(.yellow)
-                    }
-
-                    Divider().frame(height: 24)
-
-                    // シーンごとに保存されたパレット
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(
-                                Array(frameStore.currentPaletteHexes.enumerated()),
-                                id: \.offset
-                            ) { idx, hex in
-                                let c = Color(hex: hex)
-                                Circle()
-                                    .fill(c)
-                                    .frame(width: 28, height: 28)
-                                    .overlay(
-                                        Circle().stroke(Color.white.opacity(0.7), lineWidth: 1.5)
-                                    )
-                                    .onTapGesture {
-                                        penColor = c
-                                    }
-                                    .contextMenu {
-                                        Button(role: .destructive) {
-                                            frameStore.removePaletteHex(at: idx)
-                                        } label: {
-                                            Label("パレットから削除", systemImage: "trash")
-                                        }
-                                    }
-                            }
+                        Button {
+                            frameStore.addPaletteHex(penColor.toHexString())
+                        } label: {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.title2)
+                                .foregroundColor(.yellow)
                         }
-                        .padding(.vertical, 2)
+
+                        Divider().frame(height: 24)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 10) {
+                                ForEach(
+                                    Array(frameStore.currentPaletteHexes.enumerated()),
+                                    id: \.offset
+                                ) { idx, hex in
+                                    let c = Color(hex: hex)
+                                    Circle()
+                                        .fill(c)
+                                        .frame(width: 28, height: 28)
+                                        .overlay(
+                                            Circle().stroke(Color.white.opacity(0.7), lineWidth: 1.5)
+                                        )
+                                        .onTapGesture {
+                                            penColor = c
+                                        }
+                                        .contextMenu {
+                                            Button(role: .destructive) {
+                                                frameStore.removePaletteHex(at: idx)
+                                            } label: {
+                                                Label("パレットから削除", systemImage: "trash")
+                                            }
+                                        }
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+
+                    // 太さ ＋ 透明度スライダー
+                    HStack(spacing: 20) {
+                        HStack(spacing: 8) {
+                            Text("太さ \(Int(penWidth))")
+                                .font(.caption.monospacedDigit())
+                                .foregroundColor(.white.opacity(0.8))
+                                .frame(width: 56, alignment: .leading)
+                            Slider(value: $penWidth, in: 2...60)
+                                .tint(.yellow)
+                        }
+
+                        HStack(spacing: 8) {
+                            Text("濃さ \(Int(penOpacity * 100))%")
+                                .font(.caption.monospacedDigit())
+                                .foregroundColor(.white.opacity(0.8))
+                                .frame(width: 64, alignment: .leading)
+                            Slider(value: $penOpacity, in: 0.05...1.0)
+                                .tint(.yellow)
+                        }
                     }
                 }
-
-                // 太さ ＋ 透明度スライダー
-                HStack(spacing: 20) {
-                    HStack(spacing: 8) {
-                        Text("太さ \(Int(penWidth))")
-                            .font(.caption.monospacedDigit())
-                            .foregroundColor(.white.opacity(0.8))
-                            .frame(width: 56, alignment: .leading)
-                        Slider(value: $penWidth, in: 2...60)
-                            .tint(.yellow)
-                    }
-
-                    HStack(spacing: 8) {
-                        Text("濃さ \(Int(penOpacity * 100))%")
-                            .font(.caption.monospacedDigit())
-                            .foregroundColor(.white.opacity(0.8))
-                            .frame(width: 64, alignment: .leading)
-                        Slider(value: $penOpacity, in: 0.05...1.0)
-                            .tint(.yellow)
-                    }
-                }
-            } else if activeTool == .eraser {
+                .transition(.opacity)
+            } else if activeTool == .eraser && showEraserOptions {
                 HStack(spacing: 8) {
                     Text("消しゴム太さ \(Int(eraserWidth))")
                         .font(.caption.monospacedDigit())
@@ -325,6 +493,7 @@ struct FrameDrawingEditorView: View {
                     Slider(value: $eraserWidth, in: 4...80)
                         .tint(.yellow)
                 }
+                .transition(.opacity)
             }
         }
         .padding(.horizontal, 20)
@@ -332,38 +501,33 @@ struct FrameDrawingEditorView: View {
         .background(Color.black.opacity(0.92))
     }
 
-    private func toolButton(tool: DrawingTool, title: String, icon: String) -> some View {
-        let isSelected = (activeTool == tool)
-        return Button {
-            activeTool = tool
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                Text(title)
-                    .font(.subheadline.bold())
+    private func toolLabel(title: String, icon: String, isSelected: Bool, chevron: String?) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+            Text(title)
+                .font(.subheadline.bold())
+            if let chevron {
+                Image(systemName: chevron)
+                    .font(.caption2.bold())
             }
-            .foregroundColor(isSelected ? .black : .white)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(isSelected ? Color.yellow : Color.white.opacity(0.16), in: Capsule())
         }
+        .foregroundColor(isSelected ? .black : .white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(isSelected ? Color.yellow : Color.white.opacity(0.16), in: Capsule())
     }
 
     // MARK: - Helpers
 
-    private func aspectFitRect(imageSize: CGSize, in containerSize: CGSize) -> CGRect {
+    private func aspectFitSize(imageSize: CGSize, in containerSize: CGSize) -> CGSize {
         guard imageSize.width > 0, imageSize.height > 0,
               containerSize.width > 0, containerSize.height > 0 else {
-            return CGRect(origin: .zero, size: containerSize)
+            return containerSize
         }
         let scale = min(containerSize.width / imageSize.width, containerSize.height / imageSize.height)
-        let w = imageSize.width * scale
-        let h = imageSize.height * scale
-        return CGRect(
-            x: (containerSize.width - w) / 2,
-            y: (containerSize.height - h) / 2,
-            width: w,
-            height: h
+        return CGSize(
+            width: imageSize.width * scale,
+            height: imageSize.height * scale
         )
     }
 
