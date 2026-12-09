@@ -370,10 +370,31 @@ struct FrameDrawingEditorView: View {
                     onDrawCancelled: {
                         currentStroke = nil
                     },
-                    onPinchChanged: { scaleDelta in
-                        zoomScale = min(max(zoomScale * scaleDelta, 0.5), 6.0)
+                    onPinchChanged: { scaleDelta, anchor in
+                        let newScale = min(max(zoomScale * scaleDelta, 0.5), 6.0)
+                        let actualRatio = newScale / max(zoomScale, 0.0001)
+                        let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
+                        let vx = center.x + panOffset.width - anchor.x
+                        let vy = center.y + panOffset.height - anchor.y
+                        panOffset = CGSize(
+                            width: anchor.x + vx * actualRatio - center.x,
+                            height: anchor.y + vy * actualRatio - center.y
+                        )
+                        zoomScale = newScale
                     },
-                    onRotateChanged: { angleDeltaRadians in
+                    onRotateChanged: { angleDeltaRadians, anchor in
+                        let rad = CGFloat(angleDeltaRadians)
+                        let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
+                        let vx = center.x + panOffset.width - anchor.x
+                        let vy = center.y + panOffset.height - anchor.y
+                        let cosA = cos(rad)
+                        let sinA = sin(rad)
+                        let rx = vx * cosA - vy * sinA
+                        let ry = vx * sinA + vy * cosA
+                        panOffset = CGSize(
+                            width: anchor.x + rx - center.x,
+                            height: anchor.y + ry - center.y
+                        )
                         rotationAngle += Angle(radians: Double(angleDeltaRadians))
                     },
                     onTwoFingerPanChanged: { translationDelta in
@@ -637,8 +658,8 @@ private struct CanvasTouchOverlay: UIViewRepresentable {
     let onDrawMoved: (CGPoint) -> Void
     let onDrawEnded: (CGPoint) -> Void
     let onDrawCancelled: () -> Void
-    let onPinchChanged: (CGFloat) -> Void
-    let onRotateChanged: (CGFloat) -> Void
+    let onPinchChanged: (CGFloat, CGPoint) -> Void
+    let onRotateChanged: (CGFloat, CGPoint) -> Void
     let onTwoFingerPanChanged: (CGPoint) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -719,8 +740,9 @@ private struct CanvasTouchOverlay: UIViewRepresentable {
                 parent.onDrawCancelled()
             case .changed:
                 let scale = gesture.scale
+                let anchor = gesture.location(in: gesture.view)
                 gesture.scale = 1.0
-                parent.onPinchChanged(scale)
+                parent.onPinchChanged(scale, anchor)
             case .ended, .cancelled, .failed:
                 isTwoFingerActive = false
             default:
@@ -735,8 +757,9 @@ private struct CanvasTouchOverlay: UIViewRepresentable {
                 parent.onDrawCancelled()
             case .changed:
                 let angle = gesture.rotation
+                let anchor = gesture.location(in: gesture.view)
                 gesture.rotation = 0
-                parent.onRotateChanged(angle)
+                parent.onRotateChanged(angle, anchor)
             case .ended, .cancelled, .failed:
                 isTwoFingerActive = false
             default:
