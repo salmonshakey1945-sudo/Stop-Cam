@@ -59,11 +59,10 @@ struct MotionGuideOverlay: View {
                     .padding(.vertical, 6)
                     .background(.ultraThinMaterial, in: Capsule())
                 }
-            }
-            .padding(.top, 64)
 
                 Spacer()
             }
+            .padding(.top, 64)
         }
         .contentShape(Rectangle())
         .gesture(
