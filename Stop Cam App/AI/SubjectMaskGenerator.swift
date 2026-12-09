@@ -85,7 +85,7 @@ final class SubjectMaskGenerator {
     }
 
     /// マスクバッファから前景ピクセルの重心（左上原点 0.0〜1.0）を計算する
-    private static func centroid(of pixelBuffer: CVPixelBuffer) -> CGPoint? {
+    private nonisolated static func centroid(of pixelBuffer: CVPixelBuffer) -> CGPoint? {
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
 
