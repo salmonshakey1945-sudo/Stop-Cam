@@ -41,6 +41,10 @@ struct FrameDrawingEditorView: View {
     @State private var showPreviousFrame = false
     @State private var isSaving = false
 
+    // スポイト中の拡大ルーペ表示用
+    @State private var eyedropperScreenPoint: CGPoint? = nil
+    @State private var eyedropperPreviewColor: Color = .clear
+
     // MARK: - Viewport Transform State (2本指で拡大・傾け・移動)
     @State private var zoomScale: CGFloat = 1.0
     @State private var rotationAngle: Angle = .zero
@@ -314,8 +318,10 @@ struct FrameDrawingEditorView: View {
                         ) else { return }
 
                         if activeTool == .eyedropper {
+                            eyedropperScreenPoint = screenPoint
                             if let picked = sampleColor(from: baseImage, at: pt) {
                                 penColor = picked
+                                eyedropperPreviewColor = picked
                             }
                             return
                         }
@@ -337,8 +343,10 @@ struct FrameDrawingEditorView: View {
                         ) else { return }
 
                         if activeTool == .eyedropper {
+                            eyedropperScreenPoint = screenPoint
                             if let picked = sampleColor(from: baseImage, at: pt) {
                                 penColor = picked
+                                eyedropperPreviewColor = picked
                             }
                             return
                         }
@@ -354,6 +362,7 @@ struct FrameDrawingEditorView: View {
                             ), let picked = sampleColor(from: baseImage, at: pt) {
                                 penColor = picked
                             }
+                            eyedropperScreenPoint = nil
                             activeTool = .pen
                             showPenOptions = true
                             return
@@ -366,6 +375,7 @@ struct FrameDrawingEditorView: View {
                     },
                     onDrawCancelled: {
                         currentStroke = nil
+                        eyedropperScreenPoint = nil
                     },
                     onPinchChanged: { scaleDelta, anchor in
                         let newScale = min(max(zoomScale * scaleDelta, 0.5), 6.0)
@@ -401,6 +411,13 @@ struct FrameDrawingEditorView: View {
                         )
                     }
                 )
+
+                // スポイトで選択中の色を指の上にピン型（しずく型）で表示
+                if activeTool == .eyedropper, let pt = eyedropperScreenPoint {
+                    EyedropperPinView(color: eyedropperPreviewColor)
+                        .position(x: pt.x, y: pt.y - 44)
+                        .allowsHitTesting(false)
+                }
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .contentShape(Rectangle())
@@ -827,6 +844,46 @@ private struct CanvasTouchOverlay: UIViewRepresentable {
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
             coordinator?.parent.onDrawCancelled()
         }
+    }
+}
+
+// MARK: - スポイト色プレビュー（しずく型ピン）
+private struct EyedropperPinView: View {
+    let color: Color
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            PinTeardropShape()
+                .fill(Color.white)
+                .frame(width: 64, height: 84)
+                .shadow(color: .black.opacity(0.45), radius: 5, y: 2)
+
+            Circle()
+                .fill(color)
+                .frame(width: 50, height: 50)
+                .overlay(Circle().stroke(Color.black.opacity(0.15), lineWidth: 1))
+                .padding(.top, 7)
+        }
+    }
+}
+
+private struct PinTeardropShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let r = rect.width / 2
+        let center = CGPoint(x: rect.midX, y: r)
+        let tip = CGPoint(x: rect.midX, y: rect.maxY)
+
+        var path = Path()
+        path.addArc(
+            center: center,
+            radius: r,
+            startAngle: .degrees(35),
+            endAngle: .degrees(145),
+            clockwise: true
+        )
+        path.addLine(to: tip)
+        path.closeSubpath()
+        return path
     }
 }
 
