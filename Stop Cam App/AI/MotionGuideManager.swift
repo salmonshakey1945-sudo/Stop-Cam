@@ -7,6 +7,7 @@ final class MotionGuideManager: ObservableObject {
     @Published var isActive = false
     @Published var isPickingTarget = false
     @Published var isAnalyzing = false
+    @Published var didDetectSubject = false
 
     @Published var totalFrames: Int = 10
     @Published var completedFrames: Int = 0
@@ -50,12 +51,15 @@ final class MotionGuideManager: ObservableObject {
 
         guard let referenceImage else {
             currentSubjectPoint = CGPoint(x: 0.5, y: 0.5)
+            didDetectSubject = false
             return
         }
 
         isAnalyzing = true
+        didDetectSubject = false
         Task {
             let detected = await SubjectMaskGenerator.shared.detectSubjectCenter(in: referenceImage)
+            self.didDetectSubject = (detected != nil)
             self.currentSubjectPoint = detected ?? CGPoint(x: 0.5, y: 0.5)
             self.isAnalyzing = false
         }

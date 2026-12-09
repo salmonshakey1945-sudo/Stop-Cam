@@ -53,28 +53,34 @@ final class SubjectMaskGenerator {
         let orientation = CGImagePropertyOrientation(image.imageOrientation)
 
         return await Task.detached(priority: .userInitiated) {
-            let request = VNGenerateForegroundInstanceMaskRequest()
             let handler = VNImageRequestHandler(
                 cgImage: cgImage,
                 orientation: orientation,
                 options: [:]
             )
 
-            do {
-                try handler.perform([request])
-                guard let result = request.results?.first,
-                      !result.allInstances.isEmpty else {
-                    return nil
-                }
-
-                let maskBuffer = try result.generateScaledMaskForImage(
-                    forInstances: result.allInstances,
-                    from: handler
-                )
-                return Self.centroid(of: maskBuffer)
-            } catch {
-                return nil
+            // 1. 前景インスタンスマスクで被写体を検出
+            let maskRequest = VNGenerateForegroundInstanceMaskRequest()
+            if (try? handler.perform([maskRequest])) != nil,
+               let result = maskRequest.results?.first,
+               !result.allInstances.isEmpty,
+               let maskBuffer = try? result.generateScaledMaskForImage(
+                   forInstances: result.allInstances,
+                   from: handler
+               ),
+               let center = Self.centroid(of: maskBuffer) {
+                return center
             }
+
+            // 2. 検出できない場合は注目領域（Saliency）でフォールバック
+            let saliencyRequest = VNGenerateAttentionBasedSaliencyImageRequest()
+            if (try? handler.perform([saliencyRequest])) != nil,
+               let box = saliencyRequest.results?.first?.salientObjects?.first?.boundingBox {
+                // Vision の boundingBox は左下原点のため左上原点に変換
+                return CGPoint(x: box.midX, y: 1.0 - box.midY)
+            }
+
+            return nil
         }.value
     }
 
@@ -87,21 +93,35 @@ final class SubjectMaskGenerator {
         let width = CVPixelBufferGetWidth(pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer)
         let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
-        let buffer = baseAddress.assumingMemoryBound(to: UInt8.self)
+        let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
 
         var sumX: Double = 0
         var sumY: Double = 0
         var count: Double = 0
-
-        // 高速化のため 4px おきにサンプリング
         let step = 4
-        for y in stride(from: 0, to: height, by: step) {
-            let row = buffer + y * bytesPerRow
-            for x in stride(from: 0, to: width, by: step) {
-                if row[x] > 128 {
-                    sumX += Double(x)
-                    sumY += Double(y)
-                    count += 1
+
+        if pixelFormat == kCVPixelFormatType_OneComponent32Float {
+            for y in stride(from: 0, to: height, by: step) {
+                let row = baseAddress.advanced(by: y * bytesPerRow)
+                    .assumingMemoryBound(to: Float32.self)
+                for x in stride(from: 0, to: width, by: step) {
+                    if row[x] > 0.5 {
+                        sumX += Double(x)
+                        sumY += Double(y)
+                        count += 1
+                    }
+                }
+            }
+        } else {
+            for y in stride(from: 0, to: height, by: step) {
+                let row = baseAddress.advanced(by: y * bytesPerRow)
+                    .assumingMemoryBound(to: UInt8.self)
+                for x in stride(from: 0, to: width, by: step) {
+                    if row[x] > 0 {
+                        sumX += Double(x)
+                        sumY += Double(y)
+                        count += 1
+                    }
                 }
             }
         }

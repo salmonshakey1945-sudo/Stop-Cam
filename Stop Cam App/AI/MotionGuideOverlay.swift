@@ -30,7 +30,7 @@ struct MotionGuideOverlay: View {
                 .overlay(Circle().stroke(.white, lineWidth: 2))
                 .position(current)
 
-            VStack {
+            VStack(spacing: 8) {
                 HStack(spacing: 8) {
                     if guide.isAnalyzing {
                         ProgressView().tint(.yellow)
@@ -46,7 +46,21 @@ struct MotionGuideOverlay: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(.ultraThinMaterial, in: Capsule())
-                .padding(.top, 64)
+
+                if !guide.isAnalyzing {
+                    Text(
+                        guide.didDetectSubject
+                            ? "✅ 緑の点＝AIが検出した現在の被写体"
+                            : "⚠️ 1枚以上撮影してから使うとAIが被写体を自動検出します"
+                    )
+                    .font(.caption.bold())
+                    .foregroundColor(guide.didDetectSubject ? .green : .yellow)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                }
+            }
+            .padding(.top, 64)
 
                 Spacer()
             }
