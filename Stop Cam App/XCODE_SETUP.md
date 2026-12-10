@@ -55,14 +55,13 @@ Xcode を起動
    - `UI/MainView.swift`
    - `UI/SettingsView.swift`
 
-4. 自動生成された `ContentView.swift` を削除（右クリック → Delete → Move to Trash）
+4. 自動生成された `ContentView.swift` と、`App` フォルダの外にある `StopCamApp.swift` を削除（右クリック → Delete → Move to Trash）
 
 ---
 
-## 3. Info.plist に権限を追加する
+## 3. Info タブに権限を追加する
 
-Xcode のプロジェクトナビゲータで `Info.plist` を選択し、
-以下の 2 つのキーを追加する：
+`TARGETS > StopCam > Info` タブの `Custom iOS Target Properties` に、以下の **3 つ** のキーを追加する：
 
 | Key | Value |
 |-----|-------|
@@ -70,17 +69,18 @@ Xcode のプロジェクトナビゲータで `Info.plist` を選択し、
 | `NSPhotoLibraryAddUsageDescription` | 撮影したフレームを写真アプリに保存します |
 | `NSPhotoLibraryUsageDescription` | 「StopCam」アルバムに写真を整理・保存するために使用します |
 
-> Xcode 15 以降では Info タブ（Signing & Capabilities の隣）から GUI で追加できます。
-
 ---
 
-## 4. Signing を設定する
+## 4. Minimum Deployments と Signing を設定する
 
 ```
 左側ツリーで "StopCam"（プロジェクトルート）をクリック
-→ TARGETS > StopCam > Signing & Capabilities タブ
-→ Team: 自分の Apple ID チームを選択
-→ Bundle Identifier が赤くなる場合は末尾に数字を追加して一意にする
+→ TARGETS > StopCam > General タブ
+   Minimum Deployments を「17.0」に設定
+
+→ Signing & Capabilities タブ
+   Team: 自分の Apple ID チームを選択
+   Bundle Identifier が赤くなる場合は「com.自分の名前.StopCam」のように一意の名前に変更
 ```
 
 ---
