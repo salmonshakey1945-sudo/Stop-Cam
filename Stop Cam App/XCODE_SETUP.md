@@ -36,6 +36,7 @@ Xcode を起動
    → "Add Files to StopCam…"
 3. 以下のフォルダ・ファイルをまとめて選択して追加：
    - `App/StopCamApp.swift`
+   - `App/ProvisioningProfileInfo.swift`
    - `Camera/CameraViewModel.swift`
    - `Camera/CameraPreviewView.swift`
    - `Camera/OnionSkinOverlay.swift`

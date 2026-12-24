@@ -28,6 +28,8 @@ struct MainView: View {
     @State private var isSaving = false
     @State private var toast: String? = nil
 
+    private let profileInfo = ProvisioningProfileInfo.current()
+
     // タップフォーカス表示用
     @State private var focusPoint: CGPoint? = nil
     @State private var focusID = UUID()
@@ -210,6 +212,19 @@ struct MainView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
                         .background(Color.yellow, in: Capsule())
+                }
+
+                // 署名の残り日数バッジ
+                if let profileInfo {
+                    Label(profileInfo.shortRemainingText, systemImage: "key.fill")
+                        .font(.caption.bold())
+                        .foregroundColor(profileInfo.isExpiringSoon ? .black : .white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            profileInfo.isExpiringSoon ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(.ultraThinMaterial),
+                            in: Capsule()
+                        )
                 }
             }
             .padding(.top, 12)

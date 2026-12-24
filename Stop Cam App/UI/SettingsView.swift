@@ -95,6 +95,33 @@ struct SettingsView: View {
                         onionTint = .none
                     }
                 }
+
+                // アプリ署名（有効期限）
+                Section {
+                    if let info = ProvisioningProfileInfo.current() {
+                        HStack {
+                            Text("署名期限まで")
+                            Spacer()
+                            Text(info.detailedRemainingText)
+                                .fontWeight(.bold)
+                                .foregroundColor(info.isExpiringSoon ? .orange : .primary)
+                        }
+                        HStack {
+                            Text("有効期限日時")
+                            Spacer()
+                            Text(info.formattedExpirationDate)
+                                .foregroundColor(.secondary)
+                                .monospacedDigit()
+                        }
+                    } else {
+                        Text("署名情報を取得できませんでした")
+                            .foregroundColor(.secondary)
+                    }
+                } header: {
+                    Text("アプリの署名（7日間制限）")
+                } footer: {
+                    Text("期限が切れる前に Mac の Xcode で Clean Build Folder（Cmd+Shift+K）→ Run（Cmd+R）を行うと、さらに7日間延長できます。")
+                }
             }
             .navigationTitle("設定")
             .navigationBarTitleDisplayMode(.inline)
