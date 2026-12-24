@@ -74,6 +74,23 @@ final class PhotoLibraryManager {
         }
     }
 
+    /// 書き出した動画ファイル（MP4）を「StopCam」アルバムに保存する
+    func saveVideo(at fileURL: URL, completion: @escaping (Bool) -> Void) {
+        PHPhotoLibrary.shared().performChanges({
+            let createReq = PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: fileURL)
+            createReq?.creationDate = Date()
+            if let album = self.album,
+               let placeholder = createReq?.placeholderForCreatedAsset,
+               let albumReq = PHAssetCollectionChangeRequest(for: album) {
+                albumReq.addAssets([placeholder] as NSArray)
+            }
+        }) { success, _ in
+            DispatchQueue.main.async {
+                completion(success)
+            }
+        }
+    }
+
     // MARK: - Delete (最近削除した項目へ移動)
 
     /// 指定した localIdentifier の写真を写真アプリから削除する（最近削除した項目へ移動）

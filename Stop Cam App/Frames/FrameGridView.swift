@@ -12,6 +12,7 @@ struct FrameGridView: View {
     @State private var selectedFrame: SelectedFrameItem? = nil
     @State private var pendingDeleteIndex: Int? = nil
     @State private var showClearConfirm = false
+    @State private var showVideoExport = false
 
     private let columns = [GridItem(.adaptive(minimum: 160), spacing: 4)]
 
@@ -49,8 +50,23 @@ struct FrameGridView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("閉じる") { dismiss() }
+                    HStack(spacing: 12) {
+                        if !frameStore.frames.isEmpty {
+                            Button {
+                                showVideoExport = true
+                            } label: {
+                                Label("動画書き出し", systemImage: "film")
+                            }
+                        }
+                        Button("閉じる") { dismiss() }
+                    }
                 }
+            }
+            .sheet(isPresented: $showVideoExport) {
+                VideoExportView(
+                    sceneName: frameStore.currentSceneName,
+                    frames: frameStore.frames
+                )
             }
             .fullScreenCover(item: $selectedFrame) { item in
                 FrameDetailScrubberView(

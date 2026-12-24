@@ -11,6 +11,7 @@ struct SceneListView: View {
     @State private var renamingScene: SceneFolder? = nil
     @State private var renameText = ""
     @State private var deletingScene: SceneFolder? = nil
+    @State private var exportingScene: SceneFolder? = nil
 
     var body: some View {
         NavigationStack {
@@ -75,6 +76,12 @@ struct SceneListView: View {
                 if let scene = deletingScene {
                     Text("「\(scene.name)」内の \(scene.frameFileNames.count) 枚の写真も写真アプリから削除され、「最近削除した項目」に移動します。")
                 }
+            }
+            .sheet(item: $exportingScene) { scene in
+                VideoExportView(
+                    sceneName: scene.name,
+                    frames: frameStore.loadFrames(for: scene.id)
+                )
             }
         }
     }
@@ -142,6 +149,14 @@ struct SceneListView: View {
                     Label("削除", systemImage: "trash")
                 }
             }
+            if !scene.frameFileNames.isEmpty {
+                Button {
+                    exportingScene = scene
+                } label: {
+                    Label("動画書き出し", systemImage: "film")
+                }
+                .tint(.orange)
+            }
             Button {
                 renameText = scene.name
                 renamingScene = scene
@@ -151,6 +166,13 @@ struct SceneListView: View {
             .tint(.blue)
         }
         .contextMenu {
+            if !scene.frameFileNames.isEmpty {
+                Button {
+                    exportingScene = scene
+                } label: {
+                    Label("動画を書き出す", systemImage: "film")
+                }
+            }
             Button {
                 renameText = scene.name
                 renamingScene = scene

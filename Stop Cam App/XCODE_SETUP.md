@@ -49,6 +49,8 @@ Xcode を起動
    - `Frames/FrameDrawingEditorView.swift`
    - `Frames/SceneListView.swift`
    - `Photos/PhotoLibraryManager.swift`
+   - `Export/VideoExporter.swift`
+   - `Export/VideoExportView.swift`
    - `AI/SubjectMaskGenerator.swift`
    - `AI/MotionGuideManager.swift`
    - `AI/MotionGuideOverlay.swift`

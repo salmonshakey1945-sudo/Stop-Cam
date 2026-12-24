@@ -94,6 +94,16 @@ class FrameStore: ObservableObject {
         return UIImage(contentsOfFile: url.path)
     }
 
+    /// 指定したシーンIDの全フレーム画像リストを取得する（動画書き出し用）
+    func loadFrames(for sceneID: UUID) -> [UIImage] {
+        guard let scene = scenes.first(where: { $0.id == sceneID }) else { return [] }
+        let dir = sceneDirectory(for: scene.id)
+        return scene.frameFileNames.compactMap { fileName in
+            let url = dir.appendingPathComponent(fileName)
+            return UIImage(contentsOfFile: url.path)
+        }
+    }
+
     // MARK: - Frame Management
 
     @discardableResult
@@ -102,11 +112,16 @@ class FrameStore: ObservableObject {
         guard let idx = scenes.firstIndex(where: { $0.id == currentSceneID }) else { return fileName }
 
         let dir = sceneDirectory(for: currentSceneID)
+        let origDir = originalsDirectory(for: currentSceneID)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: origDir, withIntermediateDirectories: true)
 
         let fileURL = dir.appendingPathComponent(fileName)
+        let origURL = origDir.appendingPathComponent(fileName)
         if let data = image.jpegData(compressionQuality: 0.92) {
             try? data.write(to: fileURL)
+            // 描き込みリセット用に撮影直後のオリジナル画像を保持
+            try? data.write(to: origURL)
         }
 
         scenes[idx].frameFileNames.append(fileName)
@@ -137,7 +152,9 @@ class FrameStore: ObservableObject {
         }
 
         let fileURL = sceneDirectory(for: currentSceneID).appendingPathComponent(fileName)
+        let origURL = originalsDirectory(for: currentSceneID).appendingPathComponent(fileName)
         try? FileManager.default.removeItem(at: fileURL)
+        try? FileManager.default.removeItem(at: origURL)
 
         scenes[sceneIdx].frameFileNames.remove(at: index)
         frames.remove(at: index)
@@ -182,6 +199,33 @@ class FrameStore: ObservableObject {
         }
     }
 
+    /// 描き込みリセット用に撮影時の元画像があるか確認する
+    func hasOriginalFrame(at index: Int) -> Bool {
+        guard let sceneIdx = scenes.firstIndex(where: { $0.id == currentSceneID }),
+              index >= 0, index < scenes[sceneIdx].frameFileNames.count else { return false }
+        let fileName = scenes[sceneIdx].frameFileNames[index]
+        let origURL = originalsDirectory(for: currentSceneID).appendingPathComponent(fileName)
+        return FileManager.default.fileExists(atPath: origURL.path)
+    }
+
+    /// 指定フレームの描き込みをリセットし、撮影時の元画像に戻す
+    @discardableResult
+    func resetFrameToOriginal(at index: Int) -> UIImage? {
+        guard let sceneIdx = scenes.firstIndex(where: { $0.id == currentSceneID }),
+              index >= 0, index < frames.count else { return nil }
+
+        let fileName = scenes[sceneIdx].frameFileNames[index]
+        let origURL = originalsDirectory(for: currentSceneID).appendingPathComponent(fileName)
+        guard let origImage = UIImage(contentsOfFile: origURL.path) else { return nil }
+
+        let fileURL = sceneDirectory(for: currentSceneID).appendingPathComponent(fileName)
+        if let data = origImage.jpegData(compressionQuality: 0.92) {
+            try? data.write(to: fileURL)
+        }
+        frames[index] = origImage
+        return origImage
+    }
+
     // MARK: - Scene Palette Management
 
     var currentPaletteHexes: [String] {
@@ -211,6 +255,10 @@ class FrameStore: ObservableObject {
 
     private func sceneDirectory(for id: UUID) -> URL {
         baseDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+
+    private func originalsDirectory(for id: UUID) -> URL {
+        sceneDirectory(for: id).appendingPathComponent("originals", isDirectory: true)
     }
 
     private func loadMetadata() {

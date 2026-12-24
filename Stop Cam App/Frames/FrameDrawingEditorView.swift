@@ -39,6 +39,7 @@ struct FrameDrawingEditorView: View {
     @State private var eraserWidth: CGFloat = 24
 
     @State private var showPreviousFrame = false
+    @State private var showResetDrawingConfirm = false
     @State private var isSaving = false
 
     // スポイト中の拡大ルーペ表示用
@@ -86,8 +87,23 @@ struct FrameDrawingEditorView: View {
                                 .zIndex(10)
                         }
                     }
+                    // 下部以外の全体アラート（描き込みリセット確認）
                 }
             }
+        }
+        .alert("描き込みをリセットしますか？", isPresented: $showResetDrawingConfirm) {
+            Button("はい", role: .destructive) {
+                strokes.removeAll()
+                currentStroke = nil
+                frameStore.resetFrameToOriginal(at: frameIndex)
+            }
+            Button("いいえ", role: .cancel) {}
+        } message: {
+            Text(
+                frameStore.hasOriginalFrame(at: frameIndex)
+                    ? "保存済みの描き込みも含め、撮影時の元の写真に戻します。"
+                    : "現在描き込んでいる線をすべて消去します。"
+            )
         }
     }
 
@@ -149,6 +165,20 @@ struct FrameDrawingEditorView: View {
                     .foregroundColor(strokes.isEmpty ? .gray : .white)
             }
             .disabled(strokes.isEmpty)
+
+            // 描き込みリセット（撮影時の元画像に戻す）
+            let canResetDrawing = !strokes.isEmpty || frameStore.hasOriginalFrame(at: frameIndex)
+            Button {
+                showResetDrawingConfirm = true
+            } label: {
+                Label("リセット", systemImage: "trash.slash")
+                    .font(.caption.bold())
+                    .foregroundColor(canResetDrawing ? .red : .gray)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.white.opacity(0.14), in: Capsule())
+            }
+            .disabled(!canResetDrawing)
 
             Spacer()
 
